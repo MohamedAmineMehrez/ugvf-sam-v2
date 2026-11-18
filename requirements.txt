@@ -1,0 +1,58 @@
+# =============================================================================
+# UGVF-SEM  —  Python dependencies
+# =============================================================================
+# Install with:
+#   pip install -r requirements.txt
+#
+# Tested on Python 3.9, 3.10, 3.11, 3.12
+# GPU: CUDA 11.8+ or CUDA 12.x  (CPU-only is possible but very slow for SAM2)
+# =============================================================================
+
+# ── Core deep learning ────────────────────────────────────────────────────────
+torch>=2.1.0
+torchvision>=0.16.0
+
+# ── Object detection / instance segmentation ─────────────────────────────────
+ultralytics>=8.2.0          # YOLOv8 — Stage 1 ROI proposal
+
+# ── Foundation model ─────────────────────────────────────────────────────────
+sam2>=1.0.0                  # SAM2 / SAM2.1 — Stage 2 segmentation backbone
+
+# ── Scientific image processing ───────────────────────────────────────────────
+#opencv-python>=4.8.0
+scikit-image>=0.21.0         # Level-set morphological operations
+Pillow>=10.0.0
+tifffile>=2023.7.0           # Reading .tif SEM images (16-bit support)
+imageio>=2.31.0
+
+# ── Numerical / scientific ────────────────────────────────────────────────────
+numpy>=1.24.0,<2.0.0
+scipy>=1.11.0                # Signed distance transform for level-set init
+scikit-learn>=1.3.0          # ECE calibration, metrics
+
+# ── Uncertainty / Bayesian tools ───────────────────────────────────────────────
+# (no extra package needed — evidential head is implemented from scratch)
+
+# ── Configuration management ──────────────────────────────────────────────────
+pyyaml>=6.0
+omegaconf>=2.3.0             # Structured configs with overrides
+
+# ── Experiment tracking ───────────────────────────────────────────────────────
+tensorboard>=2.14.0
+tqdm>=4.66.0                 # Progress bars
+
+# ── Visualization ─────────────────────────────────────────────────────────────
+matplotlib>=3.7.0
+seaborn>=0.13.0
+
+# ── Model download utilities ──────────────────────────────────────────────────
+huggingface_hub>=0.20.0      # SAM2 weight download fallback
+requests>=2.31.0
+
+# ── Development / testing ─────────────────────────────────────────────────────
+pytest>=7.4.0
+pytest-cov>=4.1.0
+
+# ── Notebooks ─────────────────────────────────────────────────────────────────
+jupyter>=1.0.0
+ipywidgets>=8.0.0

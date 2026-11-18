@@ -1,0 +1,135 @@
+# config/training_config.yaml
+# ============================
+# UGVF-SEM training hyperparameters
+# Edit this file to change any setting — no code changes needed.
+# Run with: python train.py --config config/training_config.yaml
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+data_root:   "data"
+models_dir:  "models"
+save_dir:    "experiments/checkpoints/pipeline"
+log_dir:     "experiments/logs/pipeline"
+results_dir: "experiments/results/pipeline"
+
+# ── Device ───────────────────────────────────────────────────────────────────
+device: "auto"          # "auto" | "cpu" | "cuda" | "cuda:0"
+
+# ── Data & Tiling Policy (T1.3 Justification) ─────────────────────────────────
+batch_size:  32
+num_workers: 4
+seed:        42
+tile_size:   128        # T1.3 KEEP 128x128: 1773/1920 tiles positive (92.34%), mean
+                        # carbide fraction 4.26% (median 332 px/tile) — see
+                        # experiments/qa/tile_statistics_report.md. Larger tiles would
+                        # cut the training set ~4x and break CARDE comparability; dropping
+                        # YOLO tiling for full-image sliding-window SAM2 prompts (roadmap
+                        # 6.4 ablation (a)) is NOT warranted: positives are abundant.
+min_area_px: 9          # T1.3 KEEP 9 (3x3 px): drops only 499/8317 instances (6.00%,
+                        # single-pixel noise / sub-3x3 specks); median instance is 60 px,
+                        # so the retained instance mass dominates. Lowering it would add
+                        # noise labels without measurable recall gain.
+
+
+# ── SAM2 ─────────────────────────────────────────────────────────────────────
+sam2_checkpoint: "models/sam2/sam2.1_hiera_large.pt"
+sam2_config:     "models/sam2/sam2.1_hiera_large.yaml"
+sam2_mock:       false   # set true for testing without SAM2 installed
+
+# ── YOLO ─────────────────────────────────────────────────────────────────────
+yolo_weights: experiments/checkpoints/yolo_v2/yolov8n_carbide_best.pt
+use_yolo:     true
+yolo_conf:    0.25
+
+# ── U-Net ────────────────────────────────────────────────────────────────────
+in_channels:   1          # 1 for merged grayscale (0.5*SE2+0.5*InLens), 2 for 2-channel (SE2, InLens)
+unet_features: [64, 128, 256, 512]   # ~23M params — matches CARDE baseline
+unet_dropout:  0.0
+carde_weights: ""   # set to "data/cloud/tb_logs/unet_model/..." to warm-start
+
+# ── EvidentialHead ───────────────────────────────────────────────────────────
+head_hidden:  [128, 64]
+evidence_act: "softplus"
+evidential_head_weights: "experiments/checkpoints/evidential_stage2_v2/best_head.pt"
+u_temperature: 0.5    # fitted T on 32 val tiles (ECE 0.047 -> 0.006); 1.0 = off
+rgb_mode: "minmax"  # P5 C2: minmax +0.064 over legacy on 20 tiles, 17/19 wins; legacy still available
+calibration_mode: "legacy"  # P4 opt-in: absolute preserves absolute U (needs C3 validation first)
+
+# ── Training inner loop ───────────────────────────────────────────────────────
+max_epochs:       200
+lr_head:          0.00001    # EvidentialHead — low (fine-tuning)
+lr_unet:          0.0002     # U-Net — matches CARDE
+lr_beta:          0.001      # SoftRouter β
+weight_decay:     0.00001
+es_patience:      14         # early stopping
+lr_patience:      7          # ReduceLROnPlateau
+
+# ── Bilevel outer loop ────────────────────────────────────────────────────────
+n_cycles:         3
+epochs_per_cycle: 50
+
+# ── Bilevel outer loop grid (T3.2: grid first, Bayes flagged) ─────────────────
+bilevel:
+  strategy: "grid"        # "grid" now; "bayes" behind flag (Risk R3)
+  seed: 42
+  grid:
+    beta:    [0.5, 1.0, 2.0, 4.0]
+    lambda1: [0.005, 0.01, 0.02]
+    lambda2: [0.0005, 0.001, 0.002]
+    lambda3: [0.05, 0.1, 0.2]
+  smoke_inner_steps: 2    # frozen tiny smoke eval per candidate (Chunk 3)
+  inner_steps: 30         # real-length inner budget (lambda needs ~1e2 updates)
+  tile_cache_dir: "experiments/cache/stage2_outputs"   # real tiles; null = synthetic smoke
+  energy_eval_every_n_steps: 1   # level-set term cadence (raise to cheapen real training)
+  mlflow_tracking_uri: "sqlite:///experiments/mlruns.db"
+  mlflow_experiment: "ugvf-bilevel"
+
+# ── Loss weights ──────────────────────────────────────────────────────────────
+w_evid:        0.3    # evidential calibration loss
+w_unet:        0.5    # U-Net Dice loss
+w_route:       0.2    # uncertainty-weighted curriculum loss
+evid_t_warmup: 20     # KL annealing warmup epochs
+
+# ── Level-set ─────────────────────────────────────────────────────────────────
+levelset_C0:     1.5454   # compactness prior — measured value (was 1.3 default)
+levelset_T_max:  50
+levelset_dt:     0.1
+levelset_beta_u: 1.0
+
+# ── T3.4 Physics augmentation (opt-in; OFF by default) ─────────────────────
+# Kanaya-Okayama SEM synthesis from carbide masks (src/utils/
+# physics_augmentation.py; deviations D8-D12 in PROGRESS.md for the
+# under-specified draft parameters). Train-split only, seeded per tile.
+physics_augmentation:
+  enabled:        false   # opt-in: replace a real tile image with its synthetic
+  prob:           0.5     # per-tile synthesis probability (seeded coin flip)
+  seed:           42      # synthesis seed (tile idx -> seed+idx, deterministic)
+
+# ── T3.4 Part B PDE-residual coupling (opt-in; OFF by default) ──────────────
+# E_total = E_levelset + lambda_pde * E_PDE, E_PDE = mean((∇²φ)²) via
+# torch.autograd (src/stage4_levelset/physics_term.py, "in the spirit of
+# 3_pinns.pdf" — no time variable: static 2D field). lambda_pde = 0 skips
+# the term entirely (bitwise-identical T2.4 behaviour). Fixed per-run, NOT
+# searched in the T3.2 bilevel outer loop (level-set sits outside the
+# inner-loop machinery; see SUMMARY.md §B).
+levelset_physics_pde:
+  enabled:        false
+  lambda_pde:     0.0001  # small: preserves energy-decrease + CFL stability
+
+# ── T3.3 Curriculum + memory bank (opt-in; both OFF by default) ─────────────
+# Draft Section 3.4: tiles ranked by mean evidential uncertainty bar{U}_i
+# (easy -> hard); memory bank M={(R_j,U_j)} with uncertainty-weighted
+# reservoir sampling (see D3-D5 in PROGRESS.md for pacing/U_current/replay
+# interpretations — the draft underspecifies all three).
+curriculum:
+  enabled:        false   # opt-in: pace Stage 3 training easy -> hard
+  f0:             0.2     # initial fraction of easiest tiles (linear pacing)
+  t_ramp:         5       # epoch at which the full train set is visible
+  seed:           42
+  shuffle_subset: true    # seeded shuffle inside the visible easiest-subset
+memory_bank:
+  enabled:          false # opt-in: reservoir replay mixed into each batch
+  capacity:        256   # fixed capacity (never exceeded)
+  mode:            "uncertainty"  # "uniform" (textbook) | "uncertainty" (draft §3.4)
+  seed:            42
+  replay_per_batch: 8    # bank samples concatenated onto each train batch
+  replay_strategy: "uniform"  # "uniform" | "uncertainty_weighted"
