@@ -13,7 +13,7 @@ Rows
       monotone T rescale, so only one AUROC per model.
   sam2_evidential:
       frozen SAM2 + evidential_stage2_v2/best_head.pt, rgb_mode=minmax (P5
-      adopted), channel 0 (same as eval_fpn.py tiles() / T5.1 SAM2 evals).
+      adopted), channel 0 (T5.1 SAM2 tile protocol).
       p = alpha1 / S, U = r.u_composite (deployed routing signal).
   N/A by construction (binary-mask-only outputs — reportable Table 2 fact):
       yolo_seg, sauvola, segsem_repro, sam2 mask branch (zero-shot / GT-box FT).
@@ -204,7 +204,7 @@ def run_sam2(device, limit: int) -> dict:
     for idx in range(n):
         item = ds[idx]
         img, gt = item[0], item[1]
-        img1 = img[:1] if img.shape[0] >= 1 else img  # ch0 = SE2 (eval_fpn tiles protocol)
+        img1 = img[:1] if img.shape[0] >= 1 else img  # ch0 = SE2 (T5.1 tile protocol)
         with torch.no_grad():
             r = w.predict(img1.to(device))
         a = r.alpha

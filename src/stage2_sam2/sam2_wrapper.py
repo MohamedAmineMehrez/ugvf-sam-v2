@@ -39,10 +39,11 @@ Prompt strategies
 
 SAM2 install requirement
 -------------------------
-SAM2 must be installed from the official repo:
-    pip install git+https://github.com/facebookresearch/sam2.git
-or from PyPI:
-    pip install sam2
+SAM2 must be installed from the official repo (pinned in requirements.txt):
+    pip install "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
+
+Do NOT `pip install sam2` — that PyPI name is an unofficial re-upload that
+shadows the official package at the same `sam2/` module path.
 
 If SAM2 is not installed, the wrapper runs in MOCK mode for testing
 (returns random-noise outputs with the correct shapes and types).
@@ -112,8 +113,7 @@ except ImportError:
     _SAM2_AVAILABLE = False
     warnings.warn(
         "SAM2 package not installed. SAM2Wrapper will run in MOCK mode.\n"
-        "Install with:  pip install git+https://github.com/facebookresearch/sam2.git\n"
-        "or:            pip install sam2",
+        "Install with:  pip install -r requirements.txt\n",
         ImportWarning,
         stacklevel=2,
     )
@@ -569,7 +569,7 @@ class SAM2Wrapper(nn.Module):
         raise RuntimeError(
             f"Failed to load SAM2 with any candidate config name.\n"
             f"Tried: {candidates}\n"
-            f"Ensure SAM2 is installed: pip install sam2"
+            f"Ensure SAM2 is installed: pip install -r requirements.txt"
         )
 
 

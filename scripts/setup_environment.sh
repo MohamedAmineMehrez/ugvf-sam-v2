@@ -2,24 +2,26 @@
 # =============================================================================
 # scripts/setup_environment.sh
 # =============================================================================
-# One-shot setup script for UGVF-SEM:
-#   1. Create project directories
-#   2. Install Python dependencies
-#   3. Download Rodare #4124 dataset
-#   4. Download YOLOv8n-seg + SAM2.1 ViT-H model weights
-#   5. Verify everything is in place
+# One-shot setup for UGVF-SEM:
+#   1. create the Python 3.11 virtual environment (.venv311)
+#   2. install the pinned dependencies (requirements.txt)
+#   3. download the Rodare #4124 dataset
+#   4. download YOLOv8n-seg + SAM2.1 ViT-H base weights
+#   5. verify the installation
 #
 # Usage:
 #   chmod +x scripts/setup_environment.sh
 #   ./scripts/setup_environment.sh
-#   ./scripts/setup_environment.sh --skip-dataset    # skip dataset download
-#   ./scripts/setup_environment.sh --skip-models     # skip model download
-#   ./scripts/setup_environment.sh --verify-only     # only verify existing setup
+#   ./scripts/setup_environment.sh --skip-dataset
+#   ./scripts/setup_environment.sh --skip-models
+#   ./scripts/setup_environment.sh --verify-only
+#
+# Works from Git Bash / WSL / Linux. On Windows the interpreter is
+# .venv311/Scripts/python.exe; on Linux/macOS .venv311/bin/python.
 # =============================================================================
 
-set -euo pipefail   # exit on error, undefined var, pipe failure
+set -euo pipefail
 
-# ── Parse flags ───────────────────────────────────────────────────────────────
 SKIP_DATASET=false
 SKIP_MODELS=false
 VERIFY_ONLY=false
@@ -36,132 +38,86 @@ for arg in "$@"; do
   esac
 done
 
-# ── Paths (all relative to project root) ──────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_ROOT"
 
-DATA_DIR="data"
-MODELS_DIR="models"
-LOG_FILE="experiments/logs/setup_$(date +%Y%m%d_%H%M%S).log"
-
-# ── Colors ────────────────────────────────────────────────────────────────────
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'  # no color
-
-info()    { echo -e "${BLUE}[INFO]${NC}  $*" | tee -a "$LOG_FILE"; }
-success() { echo -e "${GREEN}[OK]${NC}    $*" | tee -a "$LOG_FILE"; }
-warn()    { echo -e "${YELLOW}[WARN]${NC}  $*" | tee -a "$LOG_FILE"; }
-error()   { echo -e "${RED}[ERROR]${NC} $*" | tee -a "$LOG_FILE"; }
-
-# ── Header ────────────────────────────────────────────────────────────────────
+VENV="${VENV:-.venv311}"
 mkdir -p experiments/logs
-echo "============================================================" | tee "$LOG_FILE"
-echo "  UGVF-SEM Environment Setup                               " | tee -a "$LOG_FILE"
-echo "  $(date)                                                   " | tee -a "$LOG_FILE"
-echo "============================================================" | tee -a "$LOG_FILE"
 
-# ── 1. Check Python ───────────────────────────────────────────────────────────
-info "Checking Python version …"
-PYTHON=$(command -v python3 || command -v python || echo "")
-if [[ -z "$PYTHON" ]]; then
-  error "Python not found. Install Python 3.9+ and retry."
-  exit 1
-fi
-
-PY_VERSION=$($PYTHON -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
-PY_MAJOR=$($PYTHON -c "import sys; print(sys.version_info.major)")
-PY_MINOR=$($PYTHON -c "import sys; print(sys.version_info.minor)")
-
-if [[ "$PY_MAJOR" -lt 3 ]] || [[ "$PY_MAJOR" -eq 3 && "$PY_MINOR" -lt 9 ]]; then
-  error "Python 3.9+ required. Found: $PY_VERSION"
-  exit 1
-fi
-success "Python $PY_VERSION found at $PYTHON"
-
-# ── 2. Create directory structure ────────────────────────────────────────────
-info "Creating project directories …"
-dirs=(
-  "data/raw/images/JFL"
-  "data/raw/images/ANP-10"
-  "data/raw/masks/JFL"
-  "data/raw/masks/ANP-10"
-  "data/synthetic"
-  "data/processed"
-  "models/yolo"
-  "models/sam2"
-  "experiments/logs"
-  "experiments/checkpoints"
-  "experiments/results/ablation"
-  "experiments/results/figures"
-)
-for d in "${dirs[@]}"; do
-  mkdir -p "$d"
-done
-success "Directories created."
-
-# ── 3. Install Python dependencies ───────────────────────────────────────────
-if [[ "$VERIFY_ONLY" == false ]]; then
-  info "Installing Python dependencies from requirements.txt …"
-  if [[ -f "requirements.txt" ]]; then
-    $PYTHON -m pip install -r requirements.txt --quiet \
-      2>&1 | tee -a "$LOG_FILE" || {
-      warn "Some packages failed to install. Check requirements.txt."
-    }
-    success "Dependencies installed."
+venv_python() {
+  if [[ -x "$VENV/Scripts/python.exe" ]]; then
+    echo "$VENV/Scripts/python.exe"
+  elif [[ -x "$VENV/bin/python" ]]; then
+    echo "$VENV/bin/python"
   else
-    warn "requirements.txt not found — skipping pip install."
+    echo ""
   fi
+}
+
+# ── 1. Python 3.11 environment ────────────────────────────────────────────────
+PY="$(venv_python)"
+if [[ -z "$PY" ]]; then
+  if [[ "$VERIFY_ONLY" == true ]]; then
+    echo "[ERROR] $VENV not found; run without --verify-only first." >&2
+    exit 1
+  fi
+  BASE_PY="$(command -v python3 || command -v python || true)"
+  if [[ -z "$BASE_PY" ]]; then
+    echo "[ERROR] Python not found. Install Python 3.11 and retry." >&2
+    exit 1
+  fi
+  if ! "$BASE_PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+    echo "[ERROR] Python >= 3.11 required (found $("$BASE_PY" -V 2>&1))." >&2
+    exit 1
+  fi
+  echo "[INFO] Creating $VENV with $("$BASE_PY" -V 2>&1)"
+  "$BASE_PY" -m venv "$VENV"
+  PY="$(venv_python)"
+fi
+echo "[OK]   Interpreter: $PY"
+
+# ── 2. Dependencies ──────────────────────────────────────────────────────────
+# The extra index carries the +cu124 PyTorch wheels, which are not on PyPI.
+if [[ "$VERIFY_ONLY" == false ]]; then
+  echo "[INFO] Installing dependencies from requirements.txt"
+  "$PY" -m pip install --upgrade pip
+  "$PY" -m pip install \
+    --extra-index-url https://download.pytorch.org/whl/cu124 \
+    -r requirements.txt
 fi
 
-# ── 4. Download dataset ───────────────────────────────────────────────────────
+# ── 3. Dataset ───────────────────────────────────────────────────────────────
 if [[ "$SKIP_DATASET" == false && "$VERIFY_ONLY" == false ]]; then
-  info "Downloading Rodare #4124 dataset …"
-  $PYTHON data/download_rodare.py \
-    --dest "$DATA_DIR/raw" \
-    --zip-dir "$DATA_DIR" \
-    2>&1 | tee -a "$LOG_FILE"
-  success "Dataset download complete."
-elif [[ "$VERIFY_ONLY" == false ]]; then
-  warn "--skip-dataset: skipping dataset download."
+  echo "[INFO] Downloading Rodare #4124 dataset into data/"
+  "$PY" download_dataset.py
 fi
 
-# ── 5. Download models ────────────────────────────────────────────────────────
+# ── 4. Base weights ──────────────────────────────────────────────────────────
 if [[ "$SKIP_MODELS" == false && "$VERIFY_ONLY" == false ]]; then
-  info "Downloading model weights …"
-  $PYTHON data/download_models.py \
-    --models-dir "$MODELS_DIR" \
-    2>&1 | tee -a "$LOG_FILE"
-  success "Model downloads complete."
-elif [[ "$VERIFY_ONLY" == false ]]; then
-  warn "--skip-models: skipping model downloads."
+  echo "[INFO] Downloading YOLOv8n-seg and SAM2.1 ViT-H into models/"
+  "$PY" download_models.py --models-dir models
 fi
 
-# ── 6. Verify everything ─────────────────────────────────────────────────────
-info "Verifying dataset …"
-$PYTHON data/download_rodare.py \
-  --dest "$DATA_DIR/raw" \
-  --verify-only \
-  2>&1 | tee -a "$LOG_FILE" || warn "Dataset verification warnings (see above)."
+# ── 5. Verification ──────────────────────────────────────────────────────────
+echo "[INFO] Verifying installation"
+"$PY" - <<'PYCHECK'
+import sys
+import torch, torchvision, ultralytics, sam2, cv2, numpy, scipy, sklearn, tifffile
+from importlib.metadata import version
+print(f"  python        {sys.version.split()[0]}")
+print(f"  torch         {torch.__version__}  cuda_available={torch.cuda.is_available()}")
+print(f"  torchvision   {torchvision.__version__}")
+print(f"  ultralytics   {ultralytics.__version__}")
+print(f"  numpy/scipy   {numpy.__version__} / {scipy.__version__}")
+print(f"  sklearn       {sklearn.__version__}")
+print(f"  tifffile      {tifffile.__version__}")
+print(f"  opencv        {cv2.__version__}")
+print(f"  SAM-2         {version('SAM-2')}")
+PYCHECK
 
-info "Verifying models …"
-$PYTHON data/download_models.py \
-  --models-dir "$MODELS_DIR" \
-  --verify-only \
-  2>&1 | tee -a "$LOG_FILE" || warn "Model verification warnings (see above)."
+"$PY" download_models.py --models-dir models --verify-only || true
 
-# ── 7. Final summary ─────────────────────────────────────────────────────────
 echo ""
-echo "============================================================"
-success "Setup complete!"
-echo "  Dataset   : $DATA_DIR/raw/"
-echo "  Models    : $MODELS_DIR/"
-echo "  Log file  : $LOG_FILE"
-echo ""
-echo "  Next steps:"
-echo "    1. Open notebooks/01_data_exploration.ipynb"
-echo "    2. Run: python train.py --config config/training_config.yaml"
-echo "============================================================"
+echo "[OK] Setup complete."
+echo "     Next: see REPRODUCING.md section 6 for the command behind every table."

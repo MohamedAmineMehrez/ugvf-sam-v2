@@ -3,8 +3,8 @@
 
 > **A novel framework for high-precision segmentation of carbide microstructures in steel alloys under data-scarce conditions.**
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org)
-[![PyTorch 2.1+](https://img.shields.io/badge/pytorch-2.1%2B-orange)](https://pytorch.org)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org)
+[![PyTorch 2.6](https://img.shields.io/badge/pytorch-2.6.0%2Bcu124-orange)](https://pytorch.org)
 [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ---
@@ -90,10 +90,14 @@ src/
 ├── stage4_levelset/
 │   ├── energy_functional.py  E_data + E_length + E_shape + E_prior + E_reg
 │   └── evolution.py          Algorithm 1: gradient descent + cleanup
-├── pipeline.py             Full bilevel orchestration (Algorithm 2)
+├── pipeline/
+│   ├── __init__.py           Full bilevel orchestration (Algorithm 2)
+│   └── bilevel.py            BilevelOptimizer (inner/outer loop)
 └── utils/
     ├── data_loader.py      CarbideTileDataset, WholeImage, HoldOut
-    └── metrics.py          Dice, IoU, ECE, Hausdorff, losses
+    ├── memory_bank.py      Replay buffer for bilevel training
+    ├── metrics.py          Dice, IoU, ECE, Hausdorff, losses
+    └── physics_augmentation.py  Physics-informed augmentation
 ```
 
 ---
@@ -138,7 +142,9 @@ UGVF-SEM/
 ├── train.py
 ├── evaluate.py
 ├── predict.py
-└── requirements.txt
+├── REPRODUCING.md
+├── requirements.txt
+└── requirements-lock.txt
 ```
 
 > Repository sizes (approx.): `models/` ≈ 863 MB total, `data/` ≈ 3.3 GB total.
@@ -154,16 +160,16 @@ UGVF-SEM/
 | GPU | 8 GB VRAM | NVIDIA A100 40 GB |
 | RAM | 16 GB | 32 GB |
 | Disk | 10 GB free | 50 GB free |
-| Python | 3.9 | 3.11 |
+| Python | 3.11 | 3.11 |
 
 > **Note:** SAM2 ViT-H requires at least 8 GB VRAM for inference.
 > For CPU-only testing, use `--sam2-mock` flag (random outputs, correct shapes).
 
 ### Software
 
-- Python ≥ 3.9
-- PyTorch ≥ 2.1 with CUDA support
-- SAM2 (`pip install sam2`)
+- Python 3.11 (measured on 3.11.5)
+- PyTorch 2.6.0+cu124 with CUDA support
+- SAM2 from Meta's repository, pinned to commit `2b90b9f` (installed by `requirements.txt`)
 - Ultralytics YOLOv8 (`pip install ultralytics`)
 
 > **NumPy compatibility:** This repository is tested with `numpy>=1.24.0,<2.0.0`.
@@ -182,33 +188,34 @@ git clone https://github.com/braiekhamdi/ugvf-sam.git
 cd ugvf-sam
 ```
 
-### 2. Create a virtual environment
+### 2. Create a Python 3.11 virtual environment
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Linux / macOS
-# .venv\Scripts\activate         # Windows
+python -m venv .venv311
+source .venv311/bin/activate        # Linux / macOS
+# .venv311\Scripts\activate         # Windows
 ```
 
-### 3. Install dependencies
+### 3. Install dependencies (SAM2 included)
 
 ```bash
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 4. Install SAM2
+`requirements.txt` pulls PyTorch from the CUDA 12.4 wheel index and installs SAM2 from Meta's pinned git commit — there is no separate SAM2 step. For the exact measured environment, install the lock file instead (it carries its own index header):
 
 ```bash
-pip install sam2
-# or from source for latest version:
-# pip install git+https://github.com/facebookresearch/sam2.git
+pip install -r requirements-lock.txt
 ```
 
-### 5. Verify installation
+> **Do not `pip install sam2`.** The PyPI project of that name is an unofficial re-upload that shadows Meta's `SAM-2` at the same `sam2/` module path.
+
+### 4. Verify installation
 
 ```bash
-python -c "import torch; print('CUDA:', torch.cuda.is_available())"
-python -c "import sam2; print('SAM2:', sam2.__version__)"
+python -c "import torch; print('CUDA:', torch.cuda.is_available(), torch.__version__)"
+python -c "import sam2; print('SAM2 import OK')"
 python -c "import ultralytics; print('YOLOv8:', ultralytics.__version__)"
 ```
 
@@ -580,12 +587,13 @@ The hold-out test on a different steel type acquired on a different day confirms
 
 ### `ModuleNotFoundError: No module named 'sam2'`
 
-SAM2 is not installed. Install with:
+SAM2 is not installed. It is installed as part of the dependency set — from Meta's pinned commit:
+
 ```bash
-pip install sam2
-# or
-pip install git+https://github.com/facebookresearch/sam2.git
+pip install "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 ```
+
+Do not use `pip install sam2`: that PyPI name is an unofficial re-upload that shadows the official package.
 
 To test without SAM2, add `--sam2-mock` to any command.
 

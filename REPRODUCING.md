@@ -31,20 +31,21 @@ Recorded environment (the one that produced every number in the paper):
 | Python | 3.11.5 |
 | PyTorch | 2.6.0+cu124 (CUDA 12.4 build) |
 | GPU | NVIDIA GeForce RTX 3060 (SM 8.6, 12 GB) |
-| Key deps | see `requirements-lock.txt` (226 pinned packages, `pip freeze` of this exact env) |
+| Key deps | see `requirements-lock.txt` (222 requirement entries: 221 pinned versions + SAM-2 pinned to a git commit; `pip freeze` of this exact env) |
 
 Setup:
 
 ```powershell
-cd C:\path\to\ugvf-sam
+cd C:\path\to\ugvf-sam-v2
 python -m venv .venv311
-.venv311\Scripts\python.exe -m pip install torch==2.6.0 torchvision --index-url https://download.pytorch.org/whl/cu124
+.venv311\Scripts\python.exe -m pip install --upgrade pip
 .venv311\Scripts\python.exe -m pip install -r requirements-lock.txt
 ```
 
-(`torch` is installed first from the cu124 index because the lock file
-pins the local-version `+cu124` build; everything else installs from the
-lock file.) All commands below use `.venv311\Scripts\python.exe`.
+The lock file carries `--extra-index-url https://download.pytorch.org/whl/cu124`,
+so the `+cu124` torch wheels resolve without a separate pre-install step.
+`requirements.txt` lists the same stack as direct pins without the Jupyter/dev
+extras, and is what `scripts/setup_environment.sh` installs. All commands below use `.venv311\Scripts\python.exe`.
 CPU-only machines can run the dense evals and all analysis scripts; the
 SAM2 and YOLO paths need a GPU (SAM2 ViT-H inference is ~2 GB VRAM).
 

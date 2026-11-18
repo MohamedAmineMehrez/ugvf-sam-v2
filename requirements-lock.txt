@@ -1,4 +1,19 @@
-﻿absl-py==2.5.0
+# =============================================================================
+# UGVF-SEM — exact environment (pip freeze)
+# =============================================================================
+# Measured on: Windows 11 · Python 3.11.5 · CUDA 12.4 (RTX 3060)
+#
+# Install:
+#   python -m pip install -r requirements-lock.txt
+#
+# The extra index below serves the "+cu124" PyTorch wheels, which are not on PyPI.
+# `SAM-2 @ git+...` needs git on PATH. Windows-only entries: pywin32, pywinpty,
+# polars-runtime-32 — on Linux drop those three lines (or use requirements.txt).
+# =============================================================================
+
+--extra-index-url https://download.pytorch.org/whl/cu124
+
+absl-py==2.5.0
 accelerate==1.15.0
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.3
@@ -151,9 +166,6 @@ pycparser==3.0
 pydantic==2.13.5
 pydantic_core==2.46.5
 Pygments==2.20.0
-pymupdf==2.1
-pymupdf4llm==2.1
-pymupdf_layout==2.1
 pyparsing==3.3.2
 pypdf==6.16.1
 pytest==9.1.1
@@ -175,7 +187,6 @@ rich==15.0.0
 rpds-py==2026.6.3
 safetensors==0.8.0
 SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4
-sam2==1.1.0
 scikit-image==0.26.0
 scikit-learn==1.9.0
 scipy==1.17.1

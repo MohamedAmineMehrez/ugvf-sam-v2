@@ -16,8 +16,7 @@ Definitions:
   per-pixel errors (pred >= 0.5 != gt); AUROC is invariant to the monotone T
   rescale, so only one AUROC per model.
 - SAM2 evidential: frozen encoder + `evidential_stage2_v2/best_head.pt`,
-  `rgb_mode=minmax` (P5 adopted), channel 0 (same protocol as `eval_fpn.py`
-  tiles and the T5.1 SAM2 evals). p = alpha1/S; U = u_composite.
+  `rgb_mode=minmax` (P5 adopted), channel 0 (T5.1 SAM2 tile protocol). p = alpha1/S; U = u_composite.
 - `pooled` = all 3.1M test pixels (matches the T2.2 "full test volume"
   ECE convention). `tilemean` = mean +/- std over 192 tiles; per-tile AUROC
   skips degenerate tiles (all-correct or all-wrong pixels) — 10-14/192

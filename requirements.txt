@@ -1,58 +1,59 @@
 # =============================================================================
-# UGVF-SEM  —  Python dependencies
+# UGVF-SEM — Python dependencies (the measured stack)
 # =============================================================================
-# Install with:
-#   pip install -r requirements.txt
+# Python 3.11 (paper: 3.11.5) · CUDA 12.4 · NVIDIA RTX 3060
 #
-# Tested on Python 3.9, 3.10, 3.11, 3.12
-# GPU: CUDA 11.8+ or CUDA 12.x  (CPU-only is possible but very slow for SAM2)
+# Install:
+#   py -3.11 -m venv .venv311
+#   .venv311\Scripts\python -m pip install --upgrade pip
+#   .venv311\Scripts\python -m pip install -r requirements.txt
+#
+# The extra index below serves the CUDA 12.4 PyTorch wheels only; those
+# "+cu124" builds are not published on PyPI. Every other package resolves
+# from PyPI. For CPU-only, or CUDA 11.8/12.1, change "cu124" in the two
+# torch pins AND in --extra-index-url (cpu / cu118 / cu121).
+#
+# SAM2 must come from Meta's repository, pinned to the commit this work was
+# evaluated with. Do NOT `pip install sam2`: that PyPI project is an
+# unofficial re-upload of the same code under a different maintainer, and it
+# shadows the official package in site-packages (identical module path).
 # =============================================================================
 
-# ── Core deep learning ────────────────────────────────────────────────────────
-torch>=2.1.0
-torchvision>=0.16.0
+--extra-index-url https://download.pytorch.org/whl/cu124
 
-# ── Object detection / instance segmentation ─────────────────────────────────
-ultralytics>=8.2.0          # YOLOv8 — Stage 1 ROI proposal
+# ── Official SAM2 (git, pinned commit; requires git on PATH) ────────────────
+SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4
 
-# ── Foundation model ─────────────────────────────────────────────────────────
-sam2>=1.0.0                  # SAM2 / SAM2.1 — Stage 2 segmentation backbone
+# ── Core deep learning ─────────────────────────────────────────────────────
+torch==2.6.0+cu124
+torchvision==0.21.0+cu124
 
-# ── Scientific image processing ───────────────────────────────────────────────
-#opencv-python>=4.8.0
-scikit-image>=0.21.0         # Level-set morphological operations
-Pillow>=10.0.0
-tifffile>=2023.7.0           # Reading .tif SEM images (16-bit support)
-imageio>=2.31.0
+# ── Detection / instance segmentation ──────────────────────────────────────
+ultralytics==8.4.90
 
-# ── Numerical / scientific ────────────────────────────────────────────────────
-numpy>=1.24.0,<2.0.0
-scipy>=1.11.0                # Signed distance transform for level-set init
-scikit-learn>=1.3.0          # ECE calibration, metrics
+# ── Scientific image processing ────────────────────────────────────────────
+opencv-python==4.11.0.86
+Pillow==12.3.0
+tifffile==2026.3.3
 
-# ── Uncertainty / Bayesian tools ───────────────────────────────────────────────
-# (no extra package needed — evidential head is implemented from scratch)
+# ── Numerical / scientific ─────────────────────────────────────────────────
+numpy==1.26.4
+scipy==1.17.1
+scikit-learn==1.9.0
 
-# ── Configuration management ──────────────────────────────────────────────────
-pyyaml>=6.0
-omegaconf>=2.3.0             # Structured configs with overrides
+# ── Configuration / IO / tracking ──────────────────────────────────────────
+PyYAML==6.0.3
+tqdm==4.68.4
+requests==2.34.2
+huggingface_hub==1.33.0
+tensorboard==2.21.0
 
-# ── Experiment tracking ───────────────────────────────────────────────────────
-tensorboard>=2.14.0
-tqdm>=4.66.0                 # Progress bars
+# ── Visualisation ──────────────────────────────────────────────────────────
+matplotlib==3.11.0
 
-# ── Visualization ─────────────────────────────────────────────────────────────
-matplotlib>=3.7.0
-seaborn>=0.13.0
+# ── Testing ────────────────────────────────────────────────────────────────
+pytest==9.1.1
 
-# ── Model download utilities ──────────────────────────────────────────────────
-huggingface_hub>=0.20.0      # SAM2 weight download fallback
-requests>=2.31.0
-
-# ── Development / testing ─────────────────────────────────────────────────────
-pytest>=7.4.0
-pytest-cov>=4.1.0
-
-# ── Notebooks ─────────────────────────────────────────────────────────────────
-jupyter>=1.0.0
-ipywidgets>=8.0.0
+# ── Optional (not required by any paper artifact) ──────────────────────────
+# mlflow==3.16.0    # experiment logging in src/pipeline/bilevel.py (guarded;
+#                   # results are still written to disk without it)
