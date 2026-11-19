@@ -176,7 +176,7 @@ trained locally (never committed, ~1.7 GB — not yet publicly released):
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/braiekhamdi/ugvf-sam-v2.git
+git clone https://github.com/MohamedAmineMehrez/ugvf-sam-v2.git
 cd ugvf-sam-v2
 ```
 
