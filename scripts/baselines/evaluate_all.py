@@ -453,6 +453,15 @@ def _save_results(
     output_dir: Path,
 ):
     """Save per-tile CSV and summary JSON."""
+    # Tolerate a stale/broken junction or symlink at output_dir (Windows): a
+    # broken reparse point makes mkdir() raise FileExistsError even though the
+    # path is not a usable directory. Remove it and recreate as a real dir.
+    if not output_dir.exists() or not output_dir.is_dir():
+        try:
+            if output_dir.is_symlink() or output_dir.exists() is False:
+                output_dir.unlink(missing_ok=True)
+        except OSError:
+            pass
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Per-tile CSV
