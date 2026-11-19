@@ -56,6 +56,14 @@ import statistics
 import subprocess
 import sys
 import time
+
+# Windows consoles default to cp1252 and crash on the Greek/box characters this
+# script prints. Reconfigure to UTF-8 when the stream supports it.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
