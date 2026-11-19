@@ -1,4 +1,4 @@
-# Dataset (fetched by download_dataset.py)
+# Dataset (fetched by download_rodare.py + preprocess.py)
 data/*
 !data/README.md
 

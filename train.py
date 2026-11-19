@@ -15,12 +15,13 @@ Two training modes:
       python train.py --stage unet --data-root data
 
 Run order (first time):
-  1.  python data/download_dataset.py
-  2.  python data/download_models.py
-  3.  python scripts/compute_c0.py --data-root data --update-yaml
-  4.  python train.py --stage yolo       (fine-tune YOLO, ~20 min)
-  5.  python train.py --stage unet       (reproduce CARDE baseline)
-  6.  python train.py                    (full UGVF-SEM pipeline)
+  1.  python download_rodare.py
+  2.  python preprocess.py
+  3.  python download_models.py
+  4.  python scripts/compute_c0.py --data-root data
+  5.  python train.py --stage yolo       (fine-tune YOLO, ~20 min)
+  6.  python train.py --stage unet       (reproduce CARDE baseline)
+  7.  python train.py                    (full UGVF-SEM pipeline)
 """
 
 import argparse

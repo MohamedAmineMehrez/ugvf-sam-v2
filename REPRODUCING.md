@@ -104,22 +104,31 @@ most ~±0.002 mean Dice from cuDNN kernel non-determinism.
 
 ## 2. Data
 
-The repository ships no data. Two downloaders are provided:
+The repository ships no data. The supported chain is download → preprocess:
 
 ```powershell
-.venv311\Scripts\python.exe download_dataset.py     # processed tiles (~3 GB) — used by everything
-.venv311\Scripts\python.exe download_rodare.py      # raw SEM images+masks (~1.3 GB) — only to re-tile from scratch
+.venv311\Scripts\python.exe download_rodare.py   # Rodare #4124 -> data/raw/ (~1.3 GB)
+.venv311\Scripts\python.exe preprocess.py        # data/raw/ -> data/cloud/{preprocessed,processed_tiles}
 ```
 
-- `download_dataset.py` fetches and verifies (MD5) the **processed tile
-  dataset** — the frozen CARDE tiling used by every tile-level experiment:
-  192 test tiles (15 with empty ground truth), 10 train / 3 test images.
-- `download_rodare.py` fetches **Rodare record #4124** (Haupt et al.,
-  2025): raw SE2/InLens `.tif` pairs and binary masks. Only needed to
-  regenerate the tiling from scratch; the tile split used in the paper is
-  the frozen CARDE tiling shipped in the processed dataset.
-- Re-tiling from raw data is NOT expected to reproduce the frozen split
-  bit-for-bit; use the processed dataset for the paper numbers.
+- `download_rodare.py` fetches **Rodare record #4124** (Haupt et al., 2025):
+  SE2/InLens `.tif` pairs and binary masks. CLI: `--dest`, `--zip-dir`,
+  `--skip-download`, `--verify-only`, `--force`; resumable.
+- `preprocess.py` merges SE2+InLens, strips the SEM metadata bar, routes
+  JFL → train and ANP-10 → hold-out, and writes the 128×128 tiles
+  (`TILE_SIZE=128`, `TILE_OVERLAP=0`). This is the tiling behind the paper's
+  192 test tiles: 1920 tiles total (1536 train / 192 val / 192 test), 15 of the
+  test tiles with empty ground truth.
+- `download_dataset.py` is a **legacy duplicate** of the same Rodare fetch with
+  no CLI flags; it extracts into `data/` rather than `data/raw/`, so
+  `preprocess.py` cannot find its raw images. Kept for archive compatibility —
+  use `download_rodare.py`.
+- `data/yolo_dataset/` is not downloaded; `prepare_yolo_dataset()`
+  (`src/stage1_yolo/train.py`) builds it from `data/cloud/processed_tiles/`.
+- **Not verified from a fresh download:** the raw → tile chain above has not
+  been exercised end-to-end from a clean clone by the authors. The frozen split
+  behind every paper number is the one described in §4; if you re-tile, expect
+  the split to differ and treat the numbers as approximate.
 
 ## 3. Third-party weights
 
@@ -179,6 +188,12 @@ fine-tuned states). Public release of these weights is a pending human
 step (Rodare/Zenodo deposit, mirroring the dataset's record #4124); the
 manifest described above is the upload inventory. The third-party base
 weights of §3 are excluded from the release.
+
+**Consequence for a fresh clone:** until that deposit exists, every GPU step is
+skipped and the manifest step reports `MISSING` rows rather than passing
+vacuously. The supported from-scratch route is `--with-training` (§8), which
+retrains the checkpoints locally; expect on the order of a day of GPU time and
+judge it with the §9 tolerances, not exact equality.
 
 ## 6. Commands per artifact
 

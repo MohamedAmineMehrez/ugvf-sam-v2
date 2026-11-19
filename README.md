@@ -69,7 +69,7 @@ Final binary mask + uncertainty map
 | **Soft uncertainty routing** | Differentiable per-pixel blend $\hat{M}(x) = (1-w(x))\,M_\text{SAM2} + w(x)\,M_\text{UNet}$ where $w(x) = \sigma(\beta \cdot U(x))$ |
 | **Morphology-aware level-set** | Five-term energy with carbide compactness prior $\mathcal{E}_\text{prior} = (P^2/4\pi A - C_0)^2$ |
 | **Bilevel optimisation** | Outer loop tunes $\lambda_1,\lambda_2,\lambda_3,\beta$ from validation feedback; inner loop trains networks |
-| **Data efficiency** | Achieves Dice > 0.94 with only 10 annotated images |
+| **Data efficiency** | Tile Dice 0.906 ± 0.013 across three training seeds with only 10 annotated images (protocol-matched median 0.959 vs the CARDE reference ≈0.98) |
 
 ---
 
@@ -110,47 +110,36 @@ UGVF-SEM/
 ├── config/
 │   ├── training_config.yaml
 │   └── level_set_params.yaml
-├── data/
-│   ├── cloud/
-│   │   ├── 01-02/ ... 47-48/
-│   │   ├── ALL SEM Images/
-│   │   ├── ANP_3/
-│   │   ├── preprocessed/
-│   │   ├── processed_tiles/
-│   │   ├── tb_logs/
-│   │   ├── Carbides_Evaluation_ANP-10.xlsx
-│   │   ├── Carbides_Evaluation_JFL.xlsx
-│   │   └── Description.docx
-│   ├── yolo_dataset/
-│   │   ├── images/
-│   │   ├── labels/
-│   │   ├── dataset.yaml
-│   │   └── preparation_stats.json
-│   └── data.zip
-├── models/
-│   ├── sam2/
-│   │   ├── sam2.1_hiera_large.pt
-│   │   └── sam2.1_hiera_large.yaml
-│   └── yolo/
-│       └── yolov8n-seg.pt
-├── src/
-├── scripts/
-├── tests/
-├── experiments/
-├── download_dataset.py
-├── download_models.py
-├── download_sam2.py
+├── src/ scripts/ tests/          # code (shipped)
+├── experiments/                  # gitignored: checkpoints + results
+├── download_rodare.py            # -> data/raw/     (Rodare #4124, ~1.3 GB)
+├── download_models.py            # -> models/       (SAM2 ~856 MB + YOLO ~7 MB)
+├── download_sam2.py              # single-weight variants
 ├── download_yolo.py
-├── train.py
-├── evaluate.py
-├── predict.py
-├── reproduce_all.py
+├── preprocess.py                 # data/raw/ -> data/cloud/{preprocessed,processed_tiles}
+├── train.py  evaluate.py  predict.py
+├── reproduce_all.py              # one-shot reproduction driver
 ├── REPRODUCING.md
 ├── requirements.txt
 └── requirements-lock.txt
+
+fetched at setup time (never committed):
+├── data/
+│   ├── raw/                      # Rodare images/{JFL,ANP-10} + masks/{JFL,ANP-10}
+│   ├── cloud/preprocessed/       # images/ labels/ hold-out/
+│   ├── cloud/processed_tiles/    # images/ labels/  (1920 tiles: 1536/192/192)
+│   └── yolo_dataset/             # built later by the YOLO stage
+└── models/
+    ├── sam2/sam2.1_hiera_large.pt (+ .yaml)
+    └── yolo/yolov8n-seg.pt
+
+trained locally (never committed, ~1.7 GB — not yet publicly released):
+└── experiments/checkpoints/      # unet_seed{42,0,1}, attention_unet_seed{0,1},
+                                 # deeplabv3plus_seed{42,0,1}, sam2_finetuned*,
+                                 # yolo_v2*, evidential_stage2_v2
 ```
 
-> Repository sizes (approx.): `models/` ≈ 863 MB total, `data/` ≈ 3.3 GB total.
+> Fetched sizes: `data/` ≈ 3.3 GB after preprocessing, `models/` ≈ 863 MB.
 
 ---
 
@@ -228,13 +217,29 @@ python -c "import ultralytics; print('YOLOv8:', ultralytics.__version__)"
 
 ### Dataset — Rodare #4124
 
-The dataset contains multiple SEM image folders for reactor pressure vessel steels, together with metadata files and preprocessed image sets. In this workspace, the downloaded data occupies about 3.3 GB in total.
+The repository ships **no data**. Three scripts are needed, in this order:
 
 ```bash
-python download_dataset.py
+python download_rodare.py     # 1. Rodare record #4124 -> data/raw/ (~1.3 GB)
+python preprocess.py          # 2. data/raw/ -> data/cloud/{preprocessed,processed_tiles}
+# 3. data/yolo_dataset/ is built later by the YOLO stage (prepare_yolo_dataset)
 ```
 
-This downloads the archive and extracts the contents into `data/cloud/` and `data/yolo_dataset/`. The resulting layout is:
+`download_rodare.py` is the supported downloader — it has a real CLI
+(`--dest`, `--zip-dir`, `--skip-download`, `--verify-only`, `--force`),
+resumes partial downloads, and verifies the extracted structure
+(`images/{JFL,ANP-10}`, `masks/{JFL,ANP-10}`).
+
+`preprocess.py` merges the SE2 + InLens channels, strips the SEM metadata
+bar, routes JFL → train and ANP-10 → hold-out, and writes the 128×128 tiles
+that every tile-level experiment reads.
+
+> **`download_dataset.py` is a legacy duplicate** of the same Rodare fetch. It
+> takes **no** CLI flags (`--skip-download` errors out) and extracts into
+> `data/` instead of `data/raw/`, so `preprocess.py` cannot find its raw
+> images. Prefer `download_rodare.py`.
+
+The resulting layout is:
 
 ```text
 data/
@@ -269,8 +274,8 @@ models/
 
 **If automatic download fails** (institutional firewall):
 1. Open `https://rodare.hzdr.de/record/4124` in your browser
-2. Download `data.zip` manually
-3. Run: `python download_dataset.py --skip-download`
+2. Download `data.zip` (~1.3 GB) manually into `data/`
+3. Run: `python download_rodare.py --skip-download`
 
 ### Model Weights
 
@@ -279,7 +284,7 @@ models/
 python download_yolo.py
 
 # SAM2.1 ViT-H (~900 MB) — takes a few minutes
-python data/download_sam2.py
+python download_sam2.py
 
 # Or download both at once
 python download_models.py
@@ -360,6 +365,28 @@ SAM2-ft ≈ YOLO, SegSEM fallback-only, cascade below the U-Net bypass).
 --only table5,table6 --skip table9g    # any subset (run --plan to list step keys)
 ```
 
+> **From a fresh clone: what you can and cannot get.**
+> The downloaders above fetch the *third-party* base weights (SAM2, YOLO) and
+> the *data*. The **UGVF-trained checkpoints are not publicly released yet**
+> (~1.7 GB: U-Net ×3, Attention U-Net ×2, DeepLabV3+ ×3, SAM2-ft ×4, YOLO ×4,
+> evidential head). Without them a fresh clone runs the CPU subset, but every
+> GPU table is skipped.
+>
+> Two ways forward:
+> - **Obtain the deposit** (Rodare or Zenodo, mirroring record #4124).
+>   `analysis/make_weights_manifest.py` is the upload inventory and
+>   `reproduce_all.py --preflight` lists the exact paths it expects.
+> - **Retrain them** with `--with-training` (adds the five training steps).
+>   That is a genuine from-scratch run — expect on the order of a day of GPU
+>   time, and note retraining is *not* bit-reproducible (SAM2 point sampling,
+>   Ultralytics), so use the tolerances in REPRODUCING §9 rather than expecting
+>   exact equality.
+>
+> Even with a full retrain, three things cannot be regenerated and are reported
+> as WARN: the **Attention U-Net seed-42** row (weights lost, §7.2),
+> **SAM2-ft seed 42** (original 92-step human run, §7.3), and **three open
+> Table 7 cells** (§7.8).
+
 Reports land in `experiments/reproduce/<timestamp>/` (`summary.md`,
 `summary.json`, `logs/`, `artifacts/`). Missing inputs are never
 substituted: a step with absent data or weights is skipped with the
@@ -423,14 +450,18 @@ Expected:
 This calibrates the geometric prior in Stage 4 to your specific carbide morphology.
 
 ```bash
-python scripts/compute_c0.py --data-root data --update-yaml
+python scripts/compute_c0.py --data-root data
 ```
 
 Expected:
 ```
 C0 = 1.5454  (mean carbide compactness over 1536 tiles)
-Updated config/level_set_params.yaml with C0=1.5454 ✓
 ```
+
+> **Do not pass `--update-yaml`.** `config/level_set_params.yaml` is a tracked
+> file and already ships `C0: 1.5454`; `--update-yaml` rewrites it, which would
+> show up as a spurious diff. `reproduce_all.py` deliberately runs this step
+> without the flag.
 
 > **What is $C_0$?** It is the mean shape compactness $P^2/(4\pi A)$ of carbides in the training set, where P is perimeter and A is area. A perfect circle has $C_0=1.0$. Steel carbides are slightly elongated, so $C_0 \in [1.2,2.5]$.
 
@@ -577,24 +608,54 @@ python predict.py \
 
 ## Expected Results
 
-### Ablation Table (paper Table 1)
+These are the paper's measured values, grouped the way `reproduce_all.py`
+verifies them. Full per-table numbers, tolerances and the honesty ledger are in
+[REPRODUCING.md](REPRODUCING.md) §6 and §9.
 
-| Config | Dice ↑ | IoU ↑ | ECE ↓ | HD95 ↓ |
-|---|---|---|---|---|
-| A1 — U-Net only (CARDE) | **~0.980** | ~0.960 | — | ~2.1 px |
-| A5 — SAM2 + U-Net (no LS) | ~0.920 | ~0.855 | ~0.060 | ~3.4 px |
-| A7 — **UGVF-SEM full** | **>0.940** | **>0.885** | **<0.050** | **<2.8 px** |
+### Table 5 — tile-level comparison (192 test tiles, mean / median Dice)
 
-> **Interpretation:** A7 matches A1 on Dice while adding calibrated uncertainty (ECE < 0.05) that A1 cannot provide. The Hausdorff distance improvement shows geometrically better boundaries.
+| Method | mean | median |
+|---|---|---|
+| Sauvola | 0.188 | 0.100 |
+| U-Net (23.2M) | 0.893 | 0.959 |
+| Attention U-Net | 0.915 | 0.967 |
+| DeepLabV3+ | 0.895 | 0.947 |
+| SAM2 zero-shot | 0.561 | 0.701 |
+| SAM2 fine-tuned | 0.673 | 0.722 |
+| YOLO-seg (v2) | 0.676 | 0.729 |
+| SegSEM-repro (fallback-only) | 0.121 | 0.053 |
 
-### Hold-out Generalisation (unseen ANP-3 steel)
+### Table 6 — seed stability (train seeds 42/0/1)
 
-| Model | Dice |
+U-Net 0.9061 ± 0.0128 · Attention U-Net 0.9051 ± 0.0125 (seeds 0,1 only) ·
+DeepLabV3+ 0.9010 ± 0.0054 · SAM2-ft 0.6982 ± 0.0288 · YOLO 0.6678 ± 0.0075.
+
+SAM2-ft and YOLO are statistically indistinguishable: 26/28 pairs are
+significant at Holm p<0.001, and the two exceptions are exactly the
+SAM2-vs-YOLO pairs (§6).
+
+### Table 8 — uncertainty quality
+
+Evidential head: **AUROC 0.933, ECE 0.014**, Dice 0.743. Dense-branch softmax
+confidence is only a weak-to-moderate failure detector (U-Net 0.62, Attention
+0.66, DeepLab 0.90) despite low ECE — calibration does not imply detection
+skill.
+
+### Table 9 — ablations (negative results, reported as measured)
+
+| Ablation | Measured result |
 |---|---|
-| U-Net (CARDE) | ~0.940 |
-| UGVF-SEM full | **>0.940** |
+| (b) soft vs hard routing | soft 0.8182 beats every hard threshold (0.8100 / 0.8042 / 0.7949 / 0.7867 at τ=0/0.1/0.3/0.5) |
+| (d) level-set + compactness prior | **inert** — paired Δ = 0.0000 vs no-prior |
+| (e) λ3 sensitivity | **inert** at the deployed 0.1; ≈ +0.003 only at λ3 = 10 |
+| (f) physics augmentation | **hurts** — OFF−AUG = +0.0103 (3 img) / +0.0134 (5) / +0.0100 (10); PDE residual term Δ = 0.0 |
+| (g) curriculum + memory bank | **marginal** — best-val gap ≤ 0.01; test median favours OFF (0.9710 vs 0.9660) |
+| (a) cascade vs U-Net bypass | bypass wins at every stage — the cascade is the research vehicle, the U-Net is the deployment path |
 
-The hold-out test on a different steel type acquired on a different day confirms generalisation.
+### Figure 2 — failure gallery
+
+Six worst-Dice tiles (104 / 95 / 123 / 2 / 182 / 172), selected by Dice rather
+than cherry-picked; the script asserts seed-42 provenance bit-exactly.
 
 ---
 
@@ -606,9 +667,12 @@ The hold-out test on a different steel type acquired on a different day confirms
 | `evaluate.py` | Evaluation + ablation study (`--mode pipeline / unet / ablation`) |
 | `predict.py` | Single-image inference with figure output |
 | `scripts/compute_c0.py` | Compute compactness prior C₀ from training masks |
-| `data/download_dataset.py` | Download Rodare #4124 with MD5 verification |
-| `data/download_models.py` | Download SAM2 + YOLO weights |
-| `src/pipeline.py` | Full four-stage bilevel pipeline |
+| `download_rodare.py` | Download Rodare #4124 raw SEM pairs (`--skip-download`, `--verify-only`) |
+| `download_models.py` | Download SAM2 + YOLO base weights (`--verify-only`) |
+| `preprocess.py` | Raw SEM pairs → `data/cloud/{preprocessed,processed_tiles}` |
+| `reproduce_all.py` | One-shot driver: every table, verification and report |
+| `analysis/make_weights_manifest.py` | Regenerate the checkpoint fingerprint manifest |
+| `src/pipeline/bilevel.py` | Bilevel orchestration (inner/outer loop) |
 | `src/routing.py` | SoftRouter: differentiable uncertainty-guided blend |
 | `src/stage2_sam2/evidential_head.py` | Dirichlet uncertainty head |
 | `src/stage2_sam2/uncertainty.py` | Three-component UQ decomposition |
@@ -661,7 +725,7 @@ python download_dataset.py --skip-download
 ### `$C_0$` not computed yet
 
 ```bash
-python scripts/compute_c0.py --data-root data --update-yaml
+python scripts/compute_c0.py --data-root data     # without --update-yaml
 ```
 
 ### YOLO training fails (not enough data)

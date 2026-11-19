@@ -186,6 +186,21 @@ WEIGHTS = {
 DATA_TILES = "data/cloud/processed_tiles/images"
 DATA_HOLDOUT = "data/cloud/preprocessed/hold-out"
 
+# The 8 checkpoints whose model-level fingerprints are recorded in T5.2 (the
+# same set as analysis/make_weights_manifest.py::EXPECTED_FP). Used to decide
+# whether the provenance gate has anything to check: with none of them present
+# a fresh clone must SKIP the manifest step rather than PASS it vacuously.
+FINGERPRINT_CKPTS = (
+    "experiments/checkpoints/unet_seed42/best_model.pt",
+    "experiments/checkpoints/unet_seed0/best_model.pt",
+    "experiments/checkpoints/unet_seed1/best_model.pt",
+    "experiments/baselines/checkpoints/attention_unet_seed0/best_model.pt",
+    "experiments/baselines/checkpoints/attention_unet_seed1/best_model.pt",
+    "experiments/baselines/checkpoints/deeplabv3plus_seed42/best_model.pt",
+    "experiments/baselines/checkpoints/deeplabv3plus_seed0/best_model.pt",
+    "experiments/baselines/checkpoints/deeplabv3plus_seed1/best_model.pt",
+)
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Check plumbing
 # ─────────────────────────────────────────────────────────────────────────────
@@ -347,6 +362,10 @@ def verify_manifest(step, run_dir, output) -> List[Dict]:
     if not d:
         return [CK("weights manifest", "present", None)]
     fps = [r for r in d.get("rows", []) if r.get("expected_fp")]
+    if not fps:
+        # Every checkpoint row is MISSING: do not report a vacuous 0/0 PASS.
+        return [CK("checkpoint fingerprints matching", ">=1", 0, 0,
+                   note="no recorded-fingerprint checkpoint present - provenance unverified")]
     good = [r for r in fps if r.get("fp_match")]
     checks = [CK("checkpoint fingerprints matching", len(fps), len(good), 0,
                  note="model-level sha1 on first 20k params; T5.2 provenance")]
@@ -1107,6 +1126,11 @@ class Runner:
             miss.append(f"hold-out images ({DATA_HOLDOUT})")
         if step.key in ("table9a", "table9bde") and not self.data_holdout:
             miss.append(f"hold-out images ({DATA_HOLDOUT})")
+        if step.key == "manifest" and not any(
+                (ROOT / p).exists() for p in FINGERPRINT_CKPTS):
+            miss.append(
+                "UGVF checkpoints (none of the 8 recorded fingerprint paths "
+                "exist) - deposit them (REPRODUCING 5) or run --with-training")
         for w in step.weights:
             rel = WEIGHTS[w]
             if not (ROOT / rel).exists():
