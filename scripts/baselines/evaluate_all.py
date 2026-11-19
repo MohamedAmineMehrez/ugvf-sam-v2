@@ -79,6 +79,44 @@ METRIC_KEYS = [
     "hausdorff_95", "compactness_pred", "compactness_error",
 ]
 
+# Versioned per-seed checkpoints (reproducibility policy, REPRODUCING.md §4).
+# Only used when --seed is passed; without it the legacy fixed paths above are
+# used unchanged, which is what produced the recorded Table 5 CSVs.
+#
+# Known gaps (REPRODUCING.md §7): attention_unet seed 42 weights were lost
+# before versioning began (its Table 5 row is the only surviving artifact), and
+# SAM2-ft seed 42 in the table is the original 92-step run, not a retrained one.
+SEED_CKPTS = {
+    "unet": {
+        42: "experiments/checkpoints/unet_seed42/best_model.pt",
+        0: "experiments/checkpoints/unet_seed0/best_model.pt",
+        1: "experiments/checkpoints/unet_seed1/best_model.pt",
+    },
+    "attention_unet": {
+        0: "experiments/baselines/checkpoints/attention_unet_seed0/best_model.pt",
+        1: "experiments/baselines/checkpoints/attention_unet_seed1/best_model.pt",
+    },
+    "deeplabv3plus": {
+        42: "experiments/baselines/checkpoints/deeplabv3plus_seed42/best_model.pt",
+        0: "experiments/baselines/checkpoints/deeplabv3plus_seed0/best_model.pt",
+        1: "experiments/baselines/checkpoints/deeplabv3plus_seed1/best_model.pt",
+    },
+    "sam2_finetuned": {
+        # Seed 42 is the ORIGINAL 92-step human-run fine-tune, not the retrained
+        # uniform-protocol run (REPRODUCING.md §7.3). Its per-tile mean (0.6734)
+        # is the Table 5 row and the seed-42 cell of Table 6; using
+        # sam2_finetuned_seed42/ here would not match the paper.
+        42: "experiments/baselines/checkpoints/sam2_finetuned/best_model.pt",
+        0: "experiments/baselines/checkpoints/sam2_finetuned_seed0/best_model.pt",
+        1: "experiments/baselines/checkpoints/sam2_finetuned_seed1/best_model.pt",
+    },
+    "yolo_seg": {
+        42: "experiments/checkpoints/yolo_v2_seed42/yolov8n_carbide_best.pt",
+        0: "experiments/checkpoints/yolo_seed0_true/yolov8n_carbide_best.pt",
+        1: "experiments/checkpoints/yolo_seed1_true/yolov8n_carbide_best.pt",
+    },
+}
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Metric computation
@@ -199,7 +237,7 @@ def _load_unet_predictions(
     return all_preds
 
 
-def _load_sam2_predictions(baseline, loader, device):
+def _load_sam2_predictions(baseline, loader, device, finetuned_ckpt: Optional[str] = None):
     """Run SAM2 (zero-shot or fine-tuned) inference on loader."""
     from sam2.build_sam import build_sam2
     from sam2.sam2_image_predictor import SAM2ImagePredictor
@@ -220,7 +258,7 @@ def _load_sam2_predictions(baseline, loader, device):
         raise RuntimeError("Failed to load SAM2")
 
     if baseline == "sam2_finetuned":
-        ckpt_file = "experiments/baselines/checkpoints/sam2_finetuned/best_model.pt"
+        ckpt_file = finetuned_ckpt or "experiments/baselines/checkpoints/sam2_finetuned/best_model.pt"
         if Path(ckpt_file).exists():
             state = torch.load(ckpt_file, map_location=device, weights_only=False)
             sam2_model.load_state_dict(state, strict=False)
@@ -490,9 +528,18 @@ def main():
     parser.add_argument("--baseline", type=str, default=None,
                         choices=ALL_BASELINES + [None],
                         help="Evaluate a single baseline (default: all)")
+    parser.add_argument("--baselines", type=str, default=None,
+                        help="Comma-separated subset, e.g. unet,yolo_seg "
+                             "(default: all). Useful with --seed to avoid "
+                             "re-running seed-independent baselines.")
     parser.add_argument("--data-root", type=str, default="data")
-    parser.add_argument("--output-dir", type=str,
-                        default="experiments/baselines/results")
+    parser.add_argument("--output-dir", type=str, default=None,
+                        help="Default: experiments/baselines/results, or "
+                             "experiments/baselines/results_seed<SEED> with --seed")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Evaluate the versioned per-seed checkpoints for this "
+                             "seed (REPRODUCING.md section 4). Omit for the legacy "
+                             "fixed deployment paths used by Table 5.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Run with synthetic data (no real data needed)")
     parser.add_argument("--device", type=str, default="auto")
@@ -514,15 +561,38 @@ def main():
         args.data_root, batch_size=32, seed=42, in_channels=2, num_workers=0
     )
 
-    output_dir = Path(args.output_dir)
-    baselines_to_eval = [args.baseline] if args.baseline else ALL_BASELINES
+    output_dir = Path(args.output_dir or (
+        f"experiments/baselines/results_seed{args.seed}" if args.seed is not None
+        else "experiments/baselines/results"))
+    selection = None
+    if args.baselines:
+        selection = [b.strip() for b in args.baselines.split(",") if b.strip()]
+        unknown = [b for b in selection if b not in ALL_BASELINES]
+        if unknown:
+            parser.error(f"unknown baseline(s) in --baselines: {', '.join(unknown)}")
+    elif args.baseline:
+        selection = [args.baseline]
+    baselines_to_eval = selection or ALL_BASELINES
 
     for baseline in baselines_to_eval:
         log.info(f"\n{'='*60}")
-        log.info(f"Evaluating: {baseline}")
+        log.info(f"Evaluating: {baseline}" + (f" (seed {args.seed})" if args.seed is not None else ""))
         log.info(f"{'='*60}")
 
         t0 = time.time()
+        ckpt_used = None
+
+        # Versioned per-seed checkpoint resolution (only with --seed).
+        seeded_ckpt = None
+        if args.seed is not None and baseline in SEED_CKPTS:
+            seeded_ckpt = SEED_CKPTS[baseline].get(args.seed)
+            if seeded_ckpt is None:
+                log.warning(f"  No seed-{args.seed} checkpoint recorded for {baseline} — skipping")
+                continue
+            if not Path(seeded_ckpt).exists():
+                log.warning(f"  Seed-{args.seed} checkpoint missing: {seeded_ckpt} — skipping")
+                continue
+            log.info(f"  Using versioned checkpoint: {seeded_ckpt}")
 
         if baseline == "sauvola":
             from src.baselines.sauvola import SauvolaThreshold
@@ -539,16 +609,18 @@ def main():
                 "attention_unet": "experiments/baselines/checkpoints/attention_unet/best_model.pt",
                 "deeplabv3plus": "experiments/baselines/checkpoints/deeplabv3plus/best_model.pt",
             }
-            ckpt = ckpt_map.get(baseline)
+            ckpt = seeded_ckpt or ckpt_map.get(baseline)
             if ckpt and Path(ckpt).exists():
+                ckpt_used = ckpt
                 all_preds = _load_unet_predictions(ckpt, test_loader, device)
             else:
                 log.warning(f"  Checkpoint not found: {ckpt} — skipping")
                 continue
 
         elif baseline == "yolo_seg":
-            ckpt = "experiments/checkpoints/yolo_v2/yolov8n_carbide_best.pt"
+            ckpt = seeded_ckpt or "experiments/checkpoints/yolo_v2/yolov8n_carbide_best.pt"
             if Path(ckpt).exists():
+                ckpt_used = ckpt
                 log.info("  YOLO-seg: evaluating from T0-T1 checkpoint (polygon-to-raster)")
                 all_preds = _load_yolo_predictions(test_loader, device, ckpt, conf=args.yolo_conf)
             else:
@@ -556,7 +628,10 @@ def main():
                 continue
 
         elif baseline in ("sam2_zero_shot", "sam2_finetuned"):
-            all_preds = _load_sam2_predictions(baseline, test_loader, device)
+            if baseline == "sam2_finetuned":
+                ckpt_used = seeded_ckpt or "experiments/baselines/checkpoints/sam2_finetuned/best_model.pt"
+            all_preds = _load_sam2_predictions(
+                baseline, test_loader, device, finetuned_ckpt=seeded_ckpt)
 
         elif baseline == "segsem_repro":
             all_preds = _load_segsem_predictions(test_loader, device)
@@ -570,6 +645,11 @@ def main():
             all_preds, test_loader, baseline, output_dir
         )
 
+        # Provenance: which seed / checkpoint file produced this row.
+        agg["seed"] = args.seed
+        agg["checkpoint"] = ckpt_used
+        agg["yolo_conf"] = args.yolo_conf if baseline == "yolo_seg" else None
+
         # Save
         _save_results(baseline, agg, tile_metrics, output_dir)
 
@@ -582,7 +662,7 @@ def main():
         log.info(f"  Wall clock: {time.time()-t0:.1f}s")
 
     # Regenerate Table 2 draft from all available summary JSONs (full sweep only)
-    if args.baseline is None:
+    if selection is None:
         _write_table2(output_dir)
 
 

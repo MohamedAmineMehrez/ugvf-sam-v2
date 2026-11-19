@@ -21,6 +21,54 @@ literature positioning, notation, implementation specs) and Figure 1
 
 ---
 
+## 0. One-shot reproduction (start here)
+
+Everything below is scripted end-to-end in a single entry point:
+
+```powershell
+.venv311\Scripts\python.exe reproduce_all.py --plan        # list steps + time estimate
+.venv311\Scripts\python.exe reproduce_all.py --preflight   # env / data / weights readiness
+.venv311\Scripts\python.exe reproduce_all.py --verify-only # validate the verifiers, run nothing
+.venv311\Scripts\python.exe reproduce_all.py --cpu-only    # cheap CPU checks only (~10 min)
+.venv311\Scripts\python.exe reproduce_all.py               # all reproducible tables (~6-7 h GPU)
+.venv311\Scripts\python.exe reproduce_all.py --with-heavy  # + Table 9(f) 7 trainings (~6 h more)
+.venv311\Scripts\python.exe reproduce_all.py --with-training
+```
+
+It runs the steps in dependency order (unit tests → C0 → level-set stress
+test → weights manifest → Tables 5/6/7/8 → ablations → Figure 2), then
+compares every regenerated value with the recorded one and prints a
+report with a **PASS/WARN/FAIL** verdict per table plus a **honesty
+ledger** for the paper's negative results. Outputs:
+
+```
+experiments/reproduce/<timestamp>/logs/<step>.log        full stdout of each step
+experiments/reproduce/<timestamp>/artifacts/<step>/...   copies of the regenerated JSON/CSV/PNG
+experiments/reproduce/<timestamp>/summary.md             human-readable report
+experiments/reproduce/<timestamp>/summary.json           machine-readable report
+```
+
+Honesty rules baked into the driver:
+
+- A step whose inputs are missing is **skipped with the reason**, never
+  silently run on a substitute checkpoint.
+- Values that cannot be regenerated are labelled: Attention U-Net seed 42
+  (weights lost, §7.2), SAM2-ft seed 42 (original 92-step run, §7.3),
+  the three open Table 7 cells (§7.8).
+- The recorded artifacts are snapshotted to `before/` before a step
+  overwrites them, so nothing is lost even if a rerun drifts.
+- Falling back to recorded artifacts is reported as **WARN**, never as
+  **PASS**: only a value produced in this run counts as reproduced.
+- `--device cpu`/`--cpu-only` restricts to the CPU-safe subset (§1 note).
+- `--verify-only` runs every verifier without executing anything, to check
+  the checks themselves (all results become WARN by construction).
+
+`--only table5,table6 --skip table9g` runs a subset; step keys are printed
+by `--plan`. Use `--quiet` for CI logs and `--keep-going` to continue past
+a critical failure (the weights-manifest gate stops the run by default).
+
+---
+
 ## 1. Environment
 
 Recorded environment (the one that produced every number in the paper):
@@ -177,14 +225,29 @@ py analysis\t5_1_bootstrap.py        # → analysis/outputs/t5_1_core_metrics.js
 
 ### Table 6 — seed stability (train seeds 42/0/1)
 
+The paper's seed table is built from three *separately evaluated*
+checkpoints per method (one per training seed) — the loader split stays
+42 for everyone (§4). Seed 42 is the Table 5 run above; seeds 0 and 1 are
+two extra sweeps into their own output directories:
+
 ```powershell
-py analysis\eval_calibration_seeds.py --seeds 42,0,1 --num-tiles 192   # ~10 min (GPU)
+# seed 0 and seed 1 (same loader seed 42, model seed varies)
+py scripts\baselines\evaluate_all.py --seed 0 --data-root data --baselines unet,attention_unet,deeplabv3plus,sam2_finetuned,yolo_seg
+py scripts\baselines\evaluate_all.py --seed 1 --data-root data --baselines unet,attention_unet,deeplabv3plus,sam2_finetuned,yolo_seg
 ```
 
-Expected mean test Dice ± std over seeds: U-Net 0.906±0.013 (seeds
-0.9068/0.9184/0.8929 per-tile means), Attention U-Net 0.905±0.009 (two
-seeds only — §7.2), DeepLabV3+ 0.901±0.004, SAM2-ft 0.698±0.029,
-YOLO 0.668±0.008. Canonical record: `analysis/T5_1_core_metrics.md`.
+`--seed S` resolves the versioned checkpoints in `SEED_CKPTS`
+(`evaluate_all.py`) and writes to `experiments/baselines/results_seed<S>/`.
+It is the supported way to reproduce Table 5 *and* Table 6; the legacy
+fixed deployment paths are used when `--seed` is omitted.
+
+Expected mean test Dice ± std (sample std over seeds): U-Net
+0.9061 ± 0.0128 (0.8929/0.9068/0.9184), Attention U-Net 0.9051 (seeds 0,1
+only — §7.2; the paper prints ±0.009 = population std), DeepLabV3+
+0.9010 ± 0.0054, SAM2-ft 0.6982 ± 0.0288, YOLO 0.6678 ± 0.0075. Canonical
+record: `analysis/T5_1_core_metrics.md`. Note `analysis/eval_calibration_seeds.py`
+is a one-checkpoint stopgap (it varies only the loader seed) and does **not**
+produce this table.
 
 ### Table 7 — full-image stitched Dice (window 128, stride 96)
 
@@ -217,38 +280,51 @@ methods (YOLO, Sauvola, SegSEM, SAM2 mask branch) are N/A by construction.
 ### Table 9 — ablations
 
 ```powershell
-# (b) soft vs hard routing, (d) level-set, (e) λ3 sensitivity — paired on 3 holdout images (~1 h GPU)
+# (b) soft vs hard routing, (d) level-set, (e) λ3 sensitivity — paired on 3 holdout images (~45 min GPU)
 py analysis\ablation_t6_be.py --device cuda          # smoke: add --limit 1
-# (a) cascade tracer (per-stage live metrics, 3 images)
-py scripts\trace_stage_metrics.py --device cuda
-# (f) physics-based (KO) augmentation — budgets 3/5/10 images, OFF vs AUG
-py scripts\ablations\t3_4_physics_aug.py --arm all   # individual arms: --arm b3_off / b3_aug / b3_augpde / b5_* / b10_*
-# (g) curriculum + memory bank
-py scripts\ablations\t3_3_curriculum_ablation.py     # defaults: 8 epochs, seed 42
+# (a) cascade tracer (per-stage live metrics, 3 images) — --beta 16 is REQUIRED
+#     (the script default is 1.0 and does not match the paper)
+py scripts\trace_stage_metrics.py --device cuda --beta 16 --limit 3
+# (f) physics-based (KO) augmentation — budgets 3/5/10 images, OFF vs AUG, plus PDE arms
+py scripts\ablations\t3_4_physics_aug.py --arm all   # 7 trainings, ~6 h GPU
+py scripts\ablations\t3_4_physics_aug.py --assemble  # writes SUMMARY.md + levelset_eval.json
+#   individual arms: --arm b3_off / b3_aug / b3_augpde / b5_* / b10_*
+# (g) curriculum + memory bank — FULL-SCALE run (not the 8-epoch dry run)
+py scripts\ablations\compute_train_tile_uncertainties.py   # caches tile_uncertainties.npz (no-op if present)
+py scripts\ablations\t3_3_curriculum_fullscale.py          # two 23M U-Nets, ~1.7 h GPU
 # (h) PDE-residual term — b3_augpde arm vs non-PDE arms (masks identical)
 ```
 
 Outputs: `analysis/outputs/t6_be_ablation.json`,
-`analysis/outputs/t5_1_core_metrics.json` (full-image), T3.4/T3.3 run
-dirs. Expected: (a) U-Net bypass 0.9178 recorded / 0.9101 paired vs
+`experiments/results/T3.2_baseline_diagnostics.json`,
+`experiments/ablations/t3_4_physics_aug/` (`arm_*_result.json`,
+`levelset_eval.json`, `SUMMARY.md`),
+`experiments/ablations/t3_3_curriculum_fullscale/` (arm JSONs + `SUMMARY.md`),
+and `analysis/outputs/t5_1_core_metrics.json` (full-image). Expected: (a) U-Net bypass 0.9178 recorded / 0.9101 paired vs
 cascade 0.7898/0.8182; (b) soft 0.8182 beats every hard threshold
 (−0.008/−0.014/−0.023/−0.032 at τ=0/0.1/0.3/0.5); (d) level-set
 Dice-neutral (±0.003); (e) λ3 inert at 0.1, +0.003 at λ3=10; (f)
 augmentation **hurts** (best-val Dice cost 0.010/0.013/0.010 favouring
-OFF at 3/5/10 images); (g) marginal, test medians favour OFF (0.971 vs
-0.966); (h) PDE-residual +0.000. Canonical record:
-`analysis/T6_ablations.md`.
+OFF at 3/5/10 images); (g) marginal, best-val 0.9597 (OFF) vs 0.9602 (ON),
+final 0.9433 vs 0.9567, test medians 0.9710 vs 0.9660 favour OFF; (h)
+PDE-residual +0.000 (identical masks at both λ probes). The 8-epoch
+lightweight dry run (`t3_3_curriculum_ablation.py`: OFF 0.7464 vs ON
+0.4734) is **superseded** and must not be cited as Table 9(g). Canonical
+record: `analysis/T6_ablations.md`.
 
 ### §3.5 stability results (T2.4) and C0
 
 ```powershell
-py scripts\validate_levelset.py                      # ~2 min (CPU) — 200-case stress test + 12 unit tests
+py scripts\validate_levelset.py                      # ~2 min (CPU) — 200-case stress test
 py scripts\compute_c0.py --data-root data --update-yaml   # tile-fitted C0
 ```
 
-Expected: 200/200 energy descent, 0 NaN/Inf, ~62 ms/case, 12/12 tests;
-`C0 = 1.5454` written to `config/level_set_params.yaml`. Deviation on
-Δt: §7.5.
+Expected: 200/200 energy descent, 0 NaN/Inf, ~62 ms/case. The code-level
+unit tests live in `tests/` (`pytest -q tests/`: 129 test functions,
+132 pytest cases).
+`C0 = 1.5454` (written to `config/level_set_params.yaml` only with
+`--update-yaml`; `reproduce_all.py` runs without it and compares the value).
+Deviation on Δt: §7.5.
 
 ### §5.2 protocol-matched reproduction (median 0.959 vs CARDE ≈0.98)
 
@@ -298,26 +374,26 @@ py analysis\wilcoxon.py                              # ~10 s (CPU)
 
 Output: `analysis/outputs/t5_3_wilcoxon.json`. Expected: Wilcoxon
 signed-rank (two-sided, zero-diffs dropped, Holm-Bonferroni over 28
-pairs) on the per-tile Dice csvs → 26/28 pairs significant at p<0.001
-(the two exceptions are the SegSEM-invalid and the YOLO-vs-SAM2-ft tie,
-consistent with the paper's honesty ledger).
+pairs) on the per-tile Dice CSVs → 26/28 pairs significant at p<0.001.
+The two exceptions are both SAM2-vs-YOLO: SAM2-ft vs YOLO is the paper's
+statistical tie (p≈0.95), and SAM2 zero-shot vs YOLO only reaches
+p≈0.011 (Holm). The SegSEM-invalid row vs Sauvola *is* significant —
+it is flagged as an invalid-method row in the paper, not as a tie.
 
 ## 7. Deviations and known gaps
 
 Stated openly — each is either a documented limitation in the paper or a
 provenance note for regenerators:
 
-1. **`evaluate_all.py` checkpoint paths are fixed, not seeded.** Its
-   `ckpt_map` points at the plain deployment paths, which today hold
-   **seed-1** weights (verified by the manifest dedupe). The per-tile CSVs
-   behind Table 5 were produced with **seed-42** weights and are
-   bit-exact against the versioned seed-42 checkpoints (verified 6/6 by
-   the gallery assert for U-Net). To regenerate Table 5 exactly, swap the
-   three `ckpt_map` entries to
-   `experiments/checkpoints/unet_seed42/best_model.pt` and
-   `experiments/baselines/checkpoints/deeplabv3plus_seed42/best_model.pt`
-   — **except Attention U-Net**, see next item. Otherwise treat the
-   recorded CSVs as the artifact of record.
+1. **`evaluate_all.py` checkpoint paths are fixed by default, not seeded.**
+   Without `--seed`, its `ckpt_map` points at the plain deployment paths,
+   which today hold **seed-1** weights (verified by the manifest dedupe).
+   Pass `--seed 42` (supported since the one-shot driver) to evaluate the
+   versioned seed-42 checkpoints directly; that is how Table 5 is
+   regenerated without editing code. The per-tile CSVs behind the paper's
+   Table 5 were produced with **seed-42** weights and are bit-exact
+   against the versioned seed-42 checkpoints (verified 6/6 by the gallery
+   assert for U-Net) — **except Attention U-Net**, see next item.
 2. **Attention U-Net seed-42 weights are lost** (pre-versioning; recorded
    in `analysis/T5_1_core_metrics.md`). Its Table 5 row (mean 0.9154) and
    per-tile CSV are the only surviving artifacts of that checkpoint; a
@@ -351,6 +427,16 @@ provenance note for regenerators:
 10. **Windows console encoding:** scripts print Unicode box characters;
     if the console is cp1252, use
     `python -X utf8 ...` or set `PYTHONUTF8=1`.
+11. **Bilevel routing selection is not identifiable at this data scale.**
+    The β grid (0.5/1.0/2.0) spans only 0.005–0.007 val Dice, below the
+    GPU run-to-run drift (~1e-3 in isolation, >6e-3 under full-suite
+    load), so the argmax can move across the whole grid between runs or
+    seeds (observed: β=0.5 and β=2.0 for the same seed in two runs).
+    `tests/test_bilevel.py` therefore asserts what holds — same-seed
+    per-candidate agreement within 2e-2, argmax consistency, and a flat
+    landscape — rather than cross-run selection agreement. This is why
+    the paper reports the bilevel search as non-promotable instead of
+    claiming a stable optimum.
 
 ## 8. Training from scratch
 
@@ -389,6 +475,10 @@ the deployment path.
 
 ## 9. What "reproduced" means — verification checklist
 
+0. Run `reproduce_all.py` (no flags) — it executes items 1–6 below in
+   order, prints PASS/WARN/FAIL per table, and writes
+   `experiments/reproduce/<timestamp>/summary.md`. The individual checks
+   remain valid on their own:
 1. Run `analysis/make_weights_manifest.py` → all fingerprints **MATCH**
    the recorded T5.2 values (8/8).
 2. Run the gallery script → its built-in assert passes (seed-42 U-Net
@@ -398,7 +488,8 @@ the deployment path.
    (±0.01 cross-hardware).
 4. Re-run Table 8 → AUROC 0.933 / ECE 0.014 for the evidential head;
    dense AUROCs 0.62/0.66/0.90.
-5. Re-run `scripts/validate_levelset.py` → 200/200 descent, 12/12 tests.
+5. Re-run `scripts/validate_levelset.py` → 200/200 descent, 0 NaN/Inf
+   (`pytest -q tests/` covers the code-level units).
 6. Re-run `analysis/wilcoxon.py` → 26/28 pairs p<0.001 (Holm).
 
 Any check failing beyond the stated tolerances is a bug or a

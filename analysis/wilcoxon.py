@@ -11,18 +11,22 @@ Usage:
 import csv
 import json
 from pathlib import Path
+import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
-R = ROOT / "experiments" / "baselines" / "results"
 OUT = ROOT / "analysis" / "outputs" / "t5_3_wilcoxon.json"
 
 BASES = ["unet", "attention_unet", "deeplabv3plus", "sam2_zero_shot",
          "sam2_finetuned", "yolo_seg", "segsem_repro", "sauvola"]
 
 
-def load(b):
-    with open(R / f"{b}_per_tile.csv") as f:
-        return [float(r["dice"]) for r in csv.DictReader(f)]
+def load(b, dirs):
+    for d in dirs:
+        p = d / f"{b}_per_tile.csv"
+        if p.exists():
+            with open(p) as f:
+                return [float(r["dice"]) for r in csv.DictReader(f)]
+    raise FileNotFoundError(f"{b}_per_tile.csv not found in {dirs}")
 
 
 def holm(pvals):
@@ -52,21 +56,39 @@ def wilcoxon_pair(x, y):
 
 
 def main():
+    ap = argparse.ArgumentParser(description="T5.3 Wilcoxon signed-rank matrix")
+    ap.add_argument("--results-dir", default="experiments/baselines/results",
+                    help="Comma-separated search path; first hit per baseline wins.")
+    args = ap.parse_args()
+    dirs = [Path(p) if Path(p).is_absolute() else ROOT / p
+            for p in args.results_dir.split(",") if p.strip()]
+
     try:
         import scipy.stats  # noqa: F401
         have = True
     except ImportError:
         have = False
 
-    d = {b: load(b) for b in BASES}
+    d = {}
+    skipped = []
+    for b in BASES:
+        path = next((x for x in (dd / f"{b}_per_tile.csv" for dd in dirs) if x.exists()), None)
+        if path is None:
+            print(f"WARNING: missing {b}_per_tile.csv — excluded from the pair matrix")
+            skipped.append(b)
+            continue
+        d[b] = load(b, dirs)
+    bases = [b for b in BASES if b in d]
+    if len(bases) < 2:
+        raise SystemExit("Need at least 2 baselines with per-tile CSVs")
     ns = {b: len(v) for b, v in d.items()}
     print(f"n tiles per baseline: {ns}")
     assert len(set(ns.values())) == 1, "mismatched per-tile CSVs"
 
     rows = []
-    for i in range(len(BASES)):
-        for j in range(i + 1, len(BASES)):
-            a, b = BASES[i], BASES[j]
+    for i in range(len(bases)):
+        for j in range(i + 1, len(bases)):
+            a, b = bases[i], bases[j]
             xa, xb = d[a], d[b]
             delta = [u - v for u, v in zip(xa, xb)]
             wins = sum(1 for u in delta if u > 0)
@@ -112,10 +134,12 @@ def main():
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({
         "method": "Wilcoxon signed-rank (two-sided, scipy); zero-differences dropped; "
-                  "Holm-Bonferroni across 28 pairs",
+                  f"Holm-Bonferroni across {len(rows)} pairs",
         "source": "experiments/baselines/results/*_per_tile.csv (T4 sweep, seed 42, n=192)",
         "metric": "dice (primary)",
-        "n_tiles": ns["unet"],
+        "baselines": bases,
+        "skipped_missing_csv": skipped,
+        "n_tiles": ns[bases[0]],
         "pairs": rows,
     }, indent=2))
     print(f"Saved {OUT}")

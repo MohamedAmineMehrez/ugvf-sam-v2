@@ -98,13 +98,24 @@ def main():
         print(f"{name}: ok ({ckpt})")
 
     # consistency check: seed-42 U-Net dices must reproduce the per-tile csv
-    csv_dice = [float(r["dice"]) for r in
-                 csv.DictReader(open(ROOT / "experiments/baselines/results/unet_per_tile.csv",
-                                     encoding="utf-8"))]
+    csv_candidates = [
+        ROOT / "experiments/baselines/results_seed42/unet_per_tile.csv",
+        ROOT / "experiments/baselines/results/unet_per_tile.csv",
+    ]
+    csv_path = next((p for p in csv_candidates if p.exists()), None)
+    csv_dice = None
+    if csv_path is not None:
+        csv_dice = [float(r["dice"]) for r in
+                    csv.DictReader(open(csv_path, encoding="utf-8"))]
+        print(f"  cross-checking against {csv_path.relative_to(ROOT)}")
+    else:
+        print("  [skip] no unet_per_tile.csv found — provenance assert not applicable")
     for i, j in enumerate(order):
         p = (preds["U-Net (seed 42)"][i] > 0.5).astype(np.float32)
         gt = tiles[j][1].numpy()
         d = dice_score(p, gt, threshold=0.5)
+        if csv_dice is None:
+            continue
         ok = abs(d - csv_dice[j]) < 1e-6
         print(f"  check tile {j}: figure {d:.4f} vs csv {csv_dice[j]:.4f} "
               f"{'OK' if ok else 'MISMATCH'}")

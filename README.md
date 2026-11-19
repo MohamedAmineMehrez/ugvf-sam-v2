@@ -19,12 +19,13 @@
 6. [Installation](#installation)
 7. [Data and Model Download](#data-and-model-download)
 8. [Quick Start](#quick-start)
-9. [Step-by-Step Reproducibility Guide](#step-by-step-reproducibility-guide)
-10. [Expected Results](#expected-results)
-11. [File Reference](#file-reference)
-12. [Troubleshooting](#troubleshooting)
-13. [Citation](#citation)
-14. [References](#references)
+9. [Reproduce the Paper in One Command](#reproduce-the-paper-in-one-command)
+10. [Step-by-Step Reproducibility Guide](#step-by-step-reproducibility-guide)
+11. [Expected Results](#expected-results)
+12. [File Reference](#file-reference)
+13. [Troubleshooting](#troubleshooting)
+14. [Citation](#citation)
+15. [References](#references)
 
 ---
 
@@ -134,6 +135,7 @@ UGVF-SEM/
 │       └── yolov8n-seg.pt
 ├── src/
 ├── scripts/
+├── tests/
 ├── experiments/
 ├── download_dataset.py
 ├── download_models.py
@@ -142,6 +144,7 @@ UGVF-SEM/
 ├── train.py
 ├── evaluate.py
 ├── predict.py
+├── reproduce_all.py
 ├── REPRODUCING.md
 ├── requirements.txt
 └── requirements-lock.txt
@@ -184,8 +187,8 @@ UGVF-SEM/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/braiekhamdi/ugvf-sam.git
-cd ugvf-sam
+git clone https://github.com/braiekhamdi/ugvf-sam-v2.git
+cd ugvf-sam-v2
 ```
 
 ### 2. Create a Python 3.11 virtual environment
@@ -327,6 +330,43 @@ image_00000_overlay.png      4-panel figure
 image_00000_metrics.json     Dice, IoU, ECE, Hausdorff
 image_00000_summary.json     full inference summary
 ```
+
+---
+
+## Reproduce the Paper in One Command
+
+After installing (below) and downloading the data + weights, a single
+entry point runs every measured table of the paper, verifies each value
+against the recorded number, and prints a final report:
+
+```powershell
+.venv311\Scripts\python.exe reproduce_all.py --preflight   # is this machine ready?
+.venv311\Scripts\python.exe reproduce_all.py               # run everything (~6-7 h GPU)
+```
+
+It executes the steps in dependency order — unit tests, C0, level-set
+stress test, weights manifest, Tables 5/6/7/8, Table 9 ablations,
+Figure 2 — writes one log per step, copies the regenerated artifacts,
+and ends with a table of `paper / reproduced / Δ / verdict` plus a
+**honesty ledger** for the paper's negative results (physics augmentation
+hurts, PDE term inert, compactness prior inert, curriculum marginal,
+SAM2-ft ≈ YOLO, SegSEM fallback-only, cascade below the U-Net bypass).
+
+```powershell
+--cpu-only          # cheap subset: unit tests, C0, level-set, manifest, bootstrap, Wilcoxon
+--verify-only       # run the verifiers against existing artifacts, execute nothing
+--with-heavy        # adds Table 9(f): 7 extra U-Net trainings (~6 h)
+--with-training     # retrain YOLO / U-Net / baselines / SAM2 / evidential head
+--only table5,table6 --skip table9g    # any subset (run --plan to list step keys)
+```
+
+Reports land in `experiments/reproduce/<timestamp>/` (`summary.md`,
+`summary.json`, `logs/`, `artifacts/`). Missing inputs are never
+substituted: a step with absent data or weights is skipped with the
+reason, and values that cannot be regenerated (Attention U-Net seed 42,
+SAM2-ft seed 42, three open Table 7 cells) are labelled as such. See
+[REPRODUCING.md](REPRODUCING.md) §0 for the full contract and §7 for the
+deviations.
 
 ---
 
