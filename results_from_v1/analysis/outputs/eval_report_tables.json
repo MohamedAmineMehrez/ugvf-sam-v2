@@ -1,0 +1,153 @@
+{
+  "protocol": {
+    "source_csvs": [
+      "experiments/ablations/t3_4_physics_aug/val_b3_off.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b3_aug.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b3_augpde.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b5_off.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b5_aug.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b10_off.csv",
+      "experiments/ablations/t3_4_physics_aug/val_b10_aug.csv",
+      "experiments/ablations/t3_3_curriculum_fullscale/val_dice_off.csv",
+      "experiments/ablations/t3_3_curriculum_fullscale/val_dice_on.csv"
+    ],
+    "budget_tiles": {
+      "b3": 460,
+      "b5": 768,
+      "b10": 1536
+    },
+    "seed": 42,
+    "gap_at_best": "train Dice - val Dice at the best-val epoch"
+  },
+  "table_b1": {
+    "b3_off": {
+      "epochs": 84,
+      "best_epoch": 70,
+      "best_val_dice": 0.959,
+      "final_val_dice": 0.9553,
+      "val_loss_at_best": 0.1377,
+      "gap_at_best": -0.0121,
+      "first_epoch_within_0.005": 43
+    },
+    "b3_aug": {
+      "epochs": 89,
+      "best_epoch": 75,
+      "best_val_dice": 0.9487,
+      "final_val_dice": 0.9477,
+      "val_loss_at_best": 0.1465,
+      "gap_at_best": 0.0155,
+      "first_epoch_within_0.005": 47
+    },
+    "b3_augpde": {
+      "epochs": 52,
+      "best_epoch": 38,
+      "best_val_dice": 0.9455,
+      "final_val_dice": 0.9414,
+      "val_loss_at_best": 0.1472,
+      "gap_at_best": 0.007,
+      "first_epoch_within_0.005": 26
+    },
+    "b5_off": {
+      "epochs": 81,
+      "best_epoch": 67,
+      "best_val_dice": 0.9638,
+      "final_val_dice": 0.9617,
+      "val_loss_at_best": 0.1304,
+      "gap_at_best": -0.0174,
+      "first_epoch_within_0.005": 41
+    },
+    "b5_aug": {
+      "epochs": 92,
+      "best_epoch": 78,
+      "best_val_dice": 0.9505,
+      "final_val_dice": 0.9463,
+      "val_loss_at_best": 0.1446,
+      "gap_at_best": 0.0137,
+      "first_epoch_within_0.005": 48
+    },
+    "b10_off": {
+      "epochs": 58,
+      "best_epoch": 44,
+      "best_val_dice": 0.9632,
+      "final_val_dice": 0.9609,
+      "val_loss_at_best": 0.0699,
+      "gap_at_best": -0.0155,
+      "first_epoch_within_0.005": 40
+    },
+    "b10_aug": {
+      "epochs": 46,
+      "best_epoch": 32,
+      "best_val_dice": 0.9532,
+      "final_val_dice": 0.9432,
+      "val_loss_at_best": 0.1364,
+      "gap_at_best": 0.0089,
+      "first_epoch_within_0.005": 17
+    }
+  },
+  "table_b1_curr": {
+    "off": {
+      "epochs": 36,
+      "best_epoch": 22,
+      "best_val_dice": 0.9597,
+      "final_val_dice": 0.9433,
+      "mean_val_dice_ep1_5": 0.923,
+      "mean_val_dice_ep1_5_off": null
+    },
+    "on": {
+      "epochs": 55,
+      "best_epoch": 41,
+      "best_val_dice": 0.9602,
+      "final_val_dice": 0.9567,
+      "mean_val_dice_ep1_5": 0.7907,
+      "mean_val_dice_ep1_5_off": null,
+      "curr_frac_final": 1.0,
+      "bank_size_final": 256
+    }
+  },
+  "table_b3_rows": [
+    {
+      "lambda3": 0.0,
+      "tag": "ls_noprior_l3_0",
+      "mean_dice": 0.8169,
+      "dice_delta_vs_l3_0": 0.0,
+      "mean_compactness_pred": 523.2,
+      "mean_compactness_err_vs_gt": 38.2,
+      "iterations": 1,
+      "converged_all_images": true,
+      "n_images": 3
+    },
+    {
+      "lambda3": 0.1,
+      "tag": "ls_deploy_l3_0.1",
+      "mean_dice": 0.8169,
+      "dice_delta_vs_l3_0": 0.0,
+      "mean_compactness_pred": 523.2,
+      "mean_compactness_err_vs_gt": 38.2,
+      "iterations": 1,
+      "converged_all_images": true,
+      "n_images": 3
+    },
+    {
+      "lambda3": 1.0,
+      "tag": "ls_sens_l3_1",
+      "mean_dice": 0.8172,
+      "dice_delta_vs_l3_0": 0.0003,
+      "mean_compactness_pred": 522.4,
+      "mean_compactness_err_vs_gt": 37.8,
+      "iterations": 10,
+      "converged_all_images": false,
+      "n_images": 3
+    },
+    {
+      "lambda3": 10.0,
+      "tag": "ls_sens_l3_10",
+      "mean_dice": 0.8198,
+      "dice_delta_vs_l3_0": 0.0029,
+      "mean_compactness_pred": 514.2,
+      "mean_compactness_err_vs_gt": 32.6,
+      "iterations": 10,
+      "converged_all_images": false,
+      "n_images": 3
+    }
+  ]
+}

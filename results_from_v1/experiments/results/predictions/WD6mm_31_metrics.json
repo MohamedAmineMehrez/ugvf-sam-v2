@@ -1,0 +1,12 @@
+{
+  "dice": 0.173651,
+  "iou": 0.095081,
+  "precision": 0.097341,
+  "recall": 0.803725,
+  "pixel_acc": 0.64385,
+  "ece": 0.849841,
+  "auroc": 0.0218,
+  "hausdorff": 72.945185,
+  "asd": 16.028453,
+  "compactness_pred": 516.660887
+}

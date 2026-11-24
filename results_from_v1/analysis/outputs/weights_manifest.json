@@ -1,0 +1,247 @@
+{
+  "rows": [
+    {
+      "label": "U-Net seed 42",
+      "path": "experiments/checkpoints/unet_seed42/best_model.pt",
+      "arch": "unet",
+      "fingerprint": "66d8a53d",
+      "expected_fp": "66d8a53d",
+      "fp_match": true,
+      "size_mb": 279.0,
+      "sha256": "7ff51a6d5db00e216e19e695ee91da23a30b09cc6b21f909755a2bec05590e2a",
+      "used_by": "Table 2 tile row; Table 3 seed col.; Fig. 2 gallery; Sec. 5.1 repro",
+      "note": ""
+    },
+    {
+      "label": "U-Net seed 0",
+      "path": "experiments/checkpoints/unet_seed0/best_model.pt",
+      "arch": "unet",
+      "fingerprint": "f9e41e60",
+      "expected_fp": "f9e41e60",
+      "fp_match": true,
+      "size_mb": 93.0,
+      "sha256": "26e561f6300d135a3451dc5290d9ef58aa7003b19ed500c31953ebe640f0c7f3",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": ""
+    },
+    {
+      "label": "U-Net seed 1",
+      "path": "experiments/checkpoints/unet_seed1/best_model.pt",
+      "arch": "unet",
+      "fingerprint": "7df20fd0",
+      "expected_fp": "7df20fd0",
+      "fp_match": true,
+      "size_mb": 93.0,
+      "sha256": "741364d64ca805349338e38fb6c293b8ffe0070e28497ca1ba87409d2bb1f57a",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": ""
+    },
+    {
+      "label": "U-Net deployment",
+      "path": "experiments/checkpoints/unet/best_model.pt",
+      "arch": "unet",
+      "fingerprint": "7df20fd0",
+      "expected_fp": null,
+      "fp_match": null,
+      "size_mb": 93.0,
+      "sha256": "741364d64ca805349338e38fb6c293b8ffe0070e28497ca1ba87409d2bb1f57a",
+      "used_by": "Cascade tracer (T6 ablations a-e); full-image cascade rows",
+      "note": "currently seed-1 weights (verified below); NOT the Table-2 seed-42 row"
+    },
+    {
+      "label": "Attention U-Net seed 0",
+      "path": "experiments/baselines/checkpoints/attention_unet_seed0/best_model.pt",
+      "arch": "attention_unet",
+      "fingerprint": "98e04e0a",
+      "expected_fp": "98e04e0a",
+      "fp_match": true,
+      "size_mb": 96.0,
+      "sha256": "e8f11bf0d8d7e702186f8fc65d9d55c2029999f2a23283433a92c6275897c865",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": "seed-42 weights lost pre-versioning (T5_1/T5_2)"
+    },
+    {
+      "label": "Attention U-Net seed 1",
+      "path": "experiments/baselines/checkpoints/attention_unet_seed1/best_model.pt",
+      "arch": "attention_unet",
+      "fingerprint": "b2ecd59c",
+      "expected_fp": "b2ecd59c",
+      "fp_match": true,
+      "size_mb": 96.0,
+      "sha256": "1da10884732a017fb3ce716889aa6a47937594eccc6b77a7bca4f1e7ac5e1e76",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": ""
+    },
+    {
+      "label": "Attention U-Net plain",
+      "path": "experiments/baselines/checkpoints/attention_unet/best_model.pt",
+      "arch": "attention_unet",
+      "fingerprint": "b2ecd59c",
+      "expected_fp": null,
+      "fp_match": null,
+      "size_mb": 96.0,
+      "sha256": "1da10884732a017fb3ce716889aa6a47937594eccc6b77a7bca4f1e7ac5e1e76",
+      "used_by": "legacy path",
+      "note": "dedupe check below"
+    },
+    {
+      "label": "DeepLabV3+ seed 42",
+      "path": "experiments/baselines/checkpoints/deeplabv3plus_seed42/best_model.pt",
+      "arch": "deeplabv3plus",
+      "fingerprint": "5fba7a7b",
+      "expected_fp": "5fba7a7b",
+      "fp_match": true,
+      "size_mb": 66.5,
+      "sha256": "7076a77232a763df77b6838fa4c30c9e7db0a0f10f726dfdeb4e141023f7acd1",
+      "used_by": "Table 2 tile row; Table 3 seed col.; Fig. 2 gallery",
+      "note": ""
+    },
+    {
+      "label": "DeepLabV3+ seed 0",
+      "path": "experiments/baselines/checkpoints/deeplabv3plus_seed0/best_model.pt",
+      "arch": "deeplabv3plus",
+      "fingerprint": "94027c6c",
+      "expected_fp": "94027c6c",
+      "fp_match": true,
+      "size_mb": 66.5,
+      "sha256": "4ad5ce2b0d719da3daca8ccbaeda3e1175c11ea66d3ade9266c6e4c68913c9ee",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": ""
+    },
+    {
+      "label": "DeepLabV3+ seed 1",
+      "path": "experiments/baselines/checkpoints/deeplabv3plus_seed1/best_model.pt",
+      "arch": "deeplabv3plus",
+      "fingerprint": "3bd6af55",
+      "expected_fp": "3bd6af55",
+      "fp_match": true,
+      "size_mb": 66.5,
+      "sha256": "e6b8a5a8d263f6f96f19c91c83dc1a6a3218e6659673aa08082eaac8ae5917f6",
+      "used_by": "Table 3 seed col.; calibration T5.2",
+      "note": ""
+    },
+    {
+      "label": "DeepLabV3+ plain",
+      "path": "experiments/baselines/checkpoints/deeplabv3plus/best_model.pt",
+      "arch": "deeplabv3plus",
+      "fingerprint": "3bd6af55",
+      "expected_fp": null,
+      "fp_match": null,
+      "size_mb": 66.5,
+      "sha256": "e6b8a5a8d263f6f96f19c91c83dc1a6a3218e6659673aa08082eaac8ae5917f6",
+      "used_by": "legacy path",
+      "note": "dedupe check below"
+    },
+    {
+      "label": "DeepLabV3+ seed1 attempt1",
+      "path": "experiments/baselines/checkpoints/deeplabv3plus_seed1_attempt1/best_model.pt",
+      "arch": "deeplabv3plus",
+      "fingerprint": "3e8abee7",
+      "expected_fp": null,
+      "fp_match": null,
+      "size_mb": 66.5,
+      "sha256": "298dc6c03776fbfaac89100ea2cf82da2401516e452052c45fc52e78a646ce01",
+      "used_by": "none (superseded)",
+      "note": "kept for provenance"
+    },
+    {
+      "label": "YOLO-seg v2",
+      "path": "experiments/checkpoints/yolo_v2/yolov8n_carbide_best.pt",
+      "fingerprint": null,
+      "size_mb": 6.7,
+      "sha256": "d298d492dc9f8590ad28f4f864524059cf9a89c93663a7f7dac98cc968351ea0",
+      "used_by": "Table 2 YOLO row; cascade tracer (YOLO stage)",
+      "note": "file-sha256 only (Ultralytics ckpt)"
+    },
+    {
+      "label": "SAM2 fine-tuned",
+      "path": "experiments/baselines/checkpoints/sam2_finetuned/best_model.pt",
+      "fingerprint": null,
+      "size_mb": 898.1,
+      "sha256": "537860be3e1031e3e4f6c5fcf3ed1f705ad0c5093ac7e84423e841ea8cf74d1f",
+      "used_by": "Table 2 SAM2-ft row",
+      "note": "file-sha256 only (full SAM2 state); dedupe vs seed-42 below"
+    },
+    {
+      "label": "SAM2 fine-tuned seed 42",
+      "path": "experiments/baselines/checkpoints/sam2_finetuned_seed42/best_model.pt",
+      "fingerprint": null,
+      "size_mb": 898.1,
+      "sha256": "371de099d4b081fc3d9991f2129037ffc503cd7e955be7358f09be84b64d7d2c",
+      "used_by": "seed-table SAM2-ft col.",
+      "note": "file-sha256 only"
+    },
+    {
+      "label": "SAM2 fine-tuned seed 0",
+      "path": "experiments/baselines/checkpoints/sam2_finetuned_seed0/best_model.pt",
+      "fingerprint": null,
+      "size_mb": 898.1,
+      "sha256": "dc3c2af18dcc15cfbc56ea1de92f3c710a20c2add4d1aef8849f248684680812",
+      "used_by": "seed-table SAM2-ft col.",
+      "note": "file-sha256 only"
+    },
+    {
+      "label": "SAM2 fine-tuned seed 1",
+      "path": "experiments/baselines/checkpoints/sam2_finetuned_seed1/best_model.pt",
+      "fingerprint": null,
+      "size_mb": 898.1,
+      "sha256": "537860be3e1031e3e4f6c5fcf3ed1f705ad0c5093ac7e84423e841ea8cf74d1f",
+      "used_by": "seed-table SAM2-ft col.",
+      "note": "file-sha256 only"
+    },
+    {
+      "label": "Evidential head v2",
+      "path": "experiments/checkpoints/evidential_stage2_v2/best_head.pt",
+      "fingerprint": null,
+      "size_mb": 1.5,
+      "sha256": "ecbca44fb95462126bf975d2311a41dace25e35c2ae940d547e3ae167395cb20",
+      "used_by": "UQ Table 4; Fig. 2 U maps; cascade tracer",
+      "note": "file-sha256 only (lightweight head)"
+    },
+    {
+      "label": "SAM2 ViT-H base (3rd party)",
+      "path": "models/sam2/sam2.1_hiera_large.pt",
+      "fingerprint": null,
+      "size_mb": 898.1,
+      "sha256": "2647878d5dfa5098f2f8649825738a9345572bae2d4350a2468587ece47dd318",
+      "used_by": "frozen encoder everywhere",
+      "note": "downloaded, NOT re-released (Meta license)"
+    },
+    {
+      "label": "YOLO COCO base (3rd party)",
+      "path": "models/yolo/yolov8n-seg.pt",
+      "fingerprint": null,
+      "size_mb": 7.1,
+      "sha256": "a7cd8f929e1903d78a12a48efecab430209f18dc46cb96c3599a5980c63c423c",
+      "used_by": "YOLO training init",
+      "note": "downloaded, NOT re-released (AGPL, Ultralytics)"
+    }
+  ],
+  "dedupe": [
+    {
+      "a": "U-Net deployment",
+      "b": "U-Net seed 1",
+      "identical": true
+    },
+    {
+      "a": "Attention plain",
+      "b": "Attention seed 0",
+      "identical": false
+    },
+    {
+      "a": "Attention plain",
+      "b": "Attention seed 1",
+      "identical": true
+    },
+    {
+      "a": "DeepLab plain",
+      "b": "DeepLab seed 42",
+      "identical": false
+    },
+    {
+      "a": "SAM2-ft plain",
+      "b": "SAM2-ft seed 42",
+      "identical": false
+    }
+  ]
+}

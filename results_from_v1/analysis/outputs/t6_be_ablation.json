@@ -1,0 +1,467 @@
+{
+  "protocol": {
+    "device": "cuda",
+    "beta": 16,
+    "top_k": 0,
+    "u_temperature": 1.0,
+    "taus": [
+      0.0,
+      0.1,
+      0.3,
+      0.5
+    ],
+    "conf": 0.25,
+    "ls": {
+      "lambda1": 0.01,
+      "lambda2": 0.001,
+      "lambda3": 0.1,
+      "T_max": 10,
+      "C0_yaml": 1.5454
+    },
+    "unet_ckpt": "experiments/checkpoints/unet/best_model.pt",
+    "head_ckpt": "experiments/checkpoints/evidential_stage2_v2/best_head.pt",
+    "yolo_ckpt": "experiments/checkpoints/yolo_v2/yolov8n_carbide_best.pt",
+    "note_beta_clamp": "SoftRouter.beta_max=10.0 clamps the effective weight field; identical to the recorded runs",
+    "unet_fingerprint": "7df20fd0"
+  },
+  "per_image": [
+    {
+      "image": "WD6mm_31",
+      "sam2_dice": 0.7407,
+      "unet_dice": 0.8946,
+      "has_yolo_box": true,
+      "soft_beta16": {
+        "dice": 0.8187,
+        "iou": 0.6931,
+        "fallback_rate": 0.3073,
+        "mean_w": 0.312,
+        "transition_band_frac_0.05_0.95": 0.1193
+      },
+      "hard_tau0": {
+        "dice": 0.8106,
+        "iou": 0.6815,
+        "fallback_rate": 0.3073,
+        "mean_w": 0.3073,
+        "dice_delta_vs_soft": -0.0081
+      },
+      "hard_tau0.1": {
+        "dice": 0.8069,
+        "iou": 0.6763,
+        "fallback_rate": 0.2889,
+        "mean_w": 0.2889,
+        "dice_delta_vs_soft": -0.0118
+      },
+      "hard_tau0.3": {
+        "dice": 0.8005,
+        "iou": 0.6673,
+        "fallback_rate": 0.2566,
+        "mean_w": 0.2566,
+        "dice_delta_vs_soft": -0.0183
+      },
+      "hard_tau0.5": {
+        "dice": 0.7943,
+        "iou": 0.6588,
+        "fallback_rate": 0.2289,
+        "mean_w": 0.2289,
+        "dice_delta_vs_soft": -0.0244
+      },
+      "ls_deploy_l3_0.1": {
+        "dice": 0.8172663881376616,
+        "iou": 0.6909978544128175,
+        "hd95": 13.416407864998739,
+        "compactness_pred": 520.9130623064766,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 24.79295434148537,
+        "compactness_err_vs_C0": 519.3676623064766,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.1
+      },
+      "ls_noprior_l3_0": {
+        "dice": 0.817263382432036,
+        "iou": 0.6909935570555797,
+        "hd95": 13.416407864998739,
+        "compactness_pred": 520.9092909355803,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 24.78918297058908,
+        "compactness_err_vs_C0": 519.3638909355803,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.0
+      },
+      "ls_sens_l3_1": {
+        "dice": 0.8176232523921353,
+        "iou": 0.6915082303905684,
+        "hd95": 13.416407864998739,
+        "compactness_pred": 520.6123347911662,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 24.492226826174942,
+        "compactness_err_vs_C0": 519.0669347911662,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 1.0
+      },
+      "ls_sens_l3_10": {
+        "dice": 0.8203432902534219,
+        "iou": 0.6954084891618838,
+        "hd95": 13.451763237969853,
+        "compactness_pred": 510.5863923593823,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 14.466284394391039,
+        "compactness_err_vs_C0": 509.0409923593823,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 10.0
+      }
+    },
+    {
+      "image": "WD6mm_32",
+      "sam2_dice": 0.6384,
+      "unet_dice": 0.9061,
+      "has_yolo_box": true,
+      "soft_beta16": {
+        "dice": 0.7886,
+        "iou": 0.651,
+        "fallback_rate": 0.283,
+        "mean_w": 0.2897,
+        "transition_band_frac_0.05_0.95": 0.118
+      },
+      "hard_tau0": {
+        "dice": 0.7813,
+        "iou": 0.6411,
+        "fallback_rate": 0.283,
+        "mean_w": 0.283,
+        "dice_delta_vs_soft": -0.0073
+      },
+      "hard_tau0.1": {
+        "dice": 0.7733,
+        "iou": 0.6304,
+        "fallback_rate": 0.266,
+        "mean_w": 0.266,
+        "dice_delta_vs_soft": -0.0153
+      },
+      "hard_tau0.3": {
+        "dice": 0.7609,
+        "iou": 0.614,
+        "fallback_rate": 0.2367,
+        "mean_w": 0.2367,
+        "dice_delta_vs_soft": -0.0278
+      },
+      "hard_tau0.5": {
+        "dice": 0.7503,
+        "iou": 0.6003,
+        "fallback_rate": 0.2113,
+        "mean_w": 0.2113,
+        "dice_delta_vs_soft": -0.0384
+      },
+      "ls_deploy_l3_0.1": {
+        "dice": 0.7876263245053291,
+        "iou": 0.649656405798537,
+        "hd95": 13.038404810405298,
+        "compactness_pred": 536.8315819025122,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 40.711473937520964,
+        "compactness_err_vs_C0": 535.2861819025122,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.1
+      },
+      "ls_noprior_l3_0": {
+        "dice": 0.7876234002985456,
+        "iou": 0.6496524268892993,
+        "hd95": 13.038404810405298,
+        "compactness_pred": 536.8276219454297,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 40.70751398043842,
+        "compactness_err_vs_C0": 535.2822219454297,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.0
+      },
+      "ls_sens_l3_1": {
+        "dice": 0.7880086925842308,
+        "iou": 0.6501768517348009,
+        "hd95": 13.038404810405298,
+        "compactness_pred": 535.2997331857888,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 39.17962522079756,
+        "compactness_err_vs_C0": 533.7543331857888,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 1.0
+      },
+      "ls_sens_l3_10": {
+        "dice": 0.7907910297982383,
+        "iou": 0.6539738368526843,
+        "hd95": 13.341664064126334,
+        "compactness_pred": 525.2885419612815,
+        "compactness_gt": 496.12010796499123,
+        "compactness_err_vs_gt": 29.16843399629022,
+        "compactness_err_vs_C0": 523.7431419612815,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 10.0
+      }
+    },
+    {
+      "image": "WD6mm_33",
+      "sam2_dice": 0.7518,
+      "unet_dice": 0.9296,
+      "has_yolo_box": true,
+      "soft_beta16": {
+        "dice": 0.8474,
+        "iou": 0.7352,
+        "fallback_rate": 0.2886,
+        "mean_w": 0.2946,
+        "transition_band_frac_0.05_0.95": 0.114
+      },
+      "hard_tau0": {
+        "dice": 0.8381,
+        "iou": 0.7214,
+        "fallback_rate": 0.2886,
+        "mean_w": 0.2886,
+        "dice_delta_vs_soft": -0.0092
+      },
+      "hard_tau0.1": {
+        "dice": 0.8324,
+        "iou": 0.713,
+        "fallback_rate": 0.272,
+        "mean_w": 0.272,
+        "dice_delta_vs_soft": -0.0149
+      },
+      "hard_tau0.3": {
+        "dice": 0.8233,
+        "iou": 0.6996,
+        "fallback_rate": 0.2429,
+        "mean_w": 0.2429,
+        "dice_delta_vs_soft": -0.0241
+      },
+      "hard_tau0.5": {
+        "dice": 0.8156,
+        "iou": 0.6887,
+        "fallback_rate": 0.2174,
+        "mean_w": 0.2174,
+        "dice_delta_vs_soft": -0.0317
+      },
+      "ls_deploy_l3_0.1": {
+        "dice": 0.8459243356925851,
+        "iou": 0.7329886261845854,
+        "hd95": 3.605551275463989,
+        "compactness_pred": 511.9176993885041,
+        "compactness_gt": 560.9358300708253,
+        "compactness_err_vs_gt": 49.018130682321214,
+        "compactness_err_vs_C0": 510.37229938850413,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.1
+      },
+      "ls_noprior_l3_0": {
+        "dice": 0.8459243356925851,
+        "iou": 0.7329886261845854,
+        "hd95": 3.605551275463989,
+        "compactness_pred": 511.9176993885041,
+        "compactness_gt": 560.9358300708253,
+        "compactness_err_vs_gt": 49.018130682321214,
+        "compactness_err_vs_C0": 510.37229938850413,
+        "iterations": 1,
+        "converged": true,
+        "lambda3": 0.0
+      },
+      "ls_sens_l3_1": {
+        "dice": 0.8461127180303002,
+        "iou": 0.7332715519553558,
+        "hd95": 3.605551275463989,
+        "compactness_pred": 511.23707514766807,
+        "compactness_gt": 560.9358300708253,
+        "compactness_err_vs_gt": 49.69875492315725,
+        "compactness_err_vs_C0": 509.6916751476681,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 1.0
+      },
+      "ls_sens_l3_10": {
+        "dice": 0.8483721339231535,
+        "iou": 0.7366721133749471,
+        "hd95": 3.605551275463989,
+        "compactness_pred": 506.6361347467788,
+        "compactness_gt": 560.9358300708253,
+        "compactness_err_vs_gt": 54.299695324046525,
+        "compactness_err_vs_C0": 505.0907347467788,
+        "iterations": 10,
+        "converged": false,
+        "lambda3": 10.0
+      }
+    }
+  ],
+  "aggregate": {
+    "soft_beta16": {
+      "dice_mean": 0.8182,
+      "dice_std": 0.024
+    },
+    "hard_tau0": {
+      "dice_mean": 0.81,
+      "dice_std": 0.0232
+    },
+    "hard_tau0.1": {
+      "dice_mean": 0.8042,
+      "dice_std": 0.0242
+    },
+    "hard_tau0.3": {
+      "dice_mean": 0.7949,
+      "dice_std": 0.0258
+    },
+    "hard_tau0.5": {
+      "dice_mean": 0.7867,
+      "dice_std": 0.0272
+    },
+    "ls_deploy_l3_0.1": {
+      "dice_mean": 0.8169,
+      "dice_std": 0.0238
+    },
+    "ls_noprior_l3_0": {
+      "dice_mean": 0.8169,
+      "dice_std": 0.0238
+    },
+    "ls_sens_l3_1": {
+      "dice_mean": 0.8172,
+      "dice_std": 0.0237
+    },
+    "ls_sens_l3_10": {
+      "dice_mean": 0.8198,
+      "dice_std": 0.0235
+    }
+  },
+  "ls_pair": {
+    "dice_delta_noprior_minus_deploy": [
+      -0.0,
+      -0.0,
+      0.0
+    ],
+    "hd95_deploy": [
+      13.416407864998739,
+      13.038404810405298,
+      3.605551275463989
+    ],
+    "hd95_noprior": [
+      13.416407864998739,
+      13.038404810405298,
+      3.605551275463989
+    ],
+    "compactness_pred_deploy": [
+      520.9130623064766,
+      536.8315819025122,
+      511.9176993885041
+    ],
+    "compactness_pred_noprior": [
+      520.9092909355803,
+      536.8276219454297,
+      511.9176993885041
+    ],
+    "compactness_gt": [
+      496.12010796499123,
+      496.12010796499123,
+      560.9358300708253
+    ],
+    "compactness_err_vs_gt_deploy": [
+      24.79295434148537,
+      40.711473937520964,
+      49.018130682321214
+    ],
+    "compactness_err_vs_gt_noprior": [
+      24.78918297058908,
+      40.70751398043842,
+      49.018130682321214
+    ],
+    "lambda3_sweep": {
+      "ls_deploy_l3_0.1": {
+        "dice": [
+          0.8172663881376616,
+          0.7876263245053291,
+          0.8459243356925851
+        ],
+        "compactness_pred": [
+          520.9130623064766,
+          536.8315819025122,
+          511.9176993885041
+        ],
+        "iterations": [
+          1,
+          1,
+          1
+        ],
+        "converged": [
+          true,
+          true,
+          true
+        ]
+      },
+      "ls_noprior_l3_0": {
+        "dice": [
+          0.817263382432036,
+          0.7876234002985456,
+          0.8459243356925851
+        ],
+        "compactness_pred": [
+          520.9092909355803,
+          536.8276219454297,
+          511.9176993885041
+        ],
+        "iterations": [
+          1,
+          1,
+          1
+        ],
+        "converged": [
+          true,
+          true,
+          true
+        ]
+      },
+      "ls_sens_l3_1": {
+        "dice": [
+          0.8176232523921353,
+          0.7880086925842308,
+          0.8461127180303002
+        ],
+        "compactness_pred": [
+          520.6123347911662,
+          535.2997331857888,
+          511.23707514766807
+        ],
+        "iterations": [
+          10,
+          10,
+          10
+        ],
+        "converged": [
+          false,
+          false,
+          false
+        ]
+      },
+      "ls_sens_l3_10": {
+        "dice": [
+          0.8203432902534219,
+          0.7907910297982383,
+          0.8483721339231535
+        ],
+        "compactness_pred": [
+          510.5863923593823,
+          525.2885419612815,
+          506.6361347467788
+        ],
+        "iterations": [
+          10,
+          10,
+          10
+        ],
+        "converged": [
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    "scale_note": "shape_compactness on full-image masks is per-image scalar (hundreds, incl. truncated particles); C0=1.5454 is the tile-era per-particle target \u2014 scale mismatch recorded in T6 documentation"
+  }
+}

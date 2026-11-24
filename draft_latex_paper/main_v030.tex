@@ -1,0 +1,595 @@
+%% UGVF-SEM manuscript v3 — Journal of Mathematical Imaging and Vision (Springer Nature)
+%% Double-column layout, v2 content + repport.pdf figures (B2–B13).
+%% All figure paths point to existing files in the ugvf-sam (v1) repo.
+\documentclass[pdflatex,sn-mathphys,Numbered]{sn-jnl}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{manyfoot}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,fit}
+\makeatletter
+\providecommand{\SetFootnoteHook}[1]{}%
+\providecommand{\DeclareNewFootnote}[2][]{%
+  \@namedef{footnote#1}##1{\begingroup\let\@makefnmark\relax\footnotetext{##1}\endgroup}}%
+\makeatother
+\newtheorem{proposition}{Proposition}
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+\lstdefinestyle{mystyle}{backgroundcolor=\color{backcolour},commentstyle=\color{codegreen},keywordstyle=\color{magenta},numberstyle=\tiny\color{codegray},stringstyle=\color{codepurple},basicstyle=\ttfamily\footnotesize,breaklines=true,captionpos=b,keepspaces=true,numbers=left,numbersep=5pt,showspaces=false,showstringspaces=false,showtabs=false,tabsize=2}
+\lstset{style=mystyle}
+
+\begin{document}
+
+\title[UGVF-SEM: Uncertainty-guided segmentation for SEM imaging]{UGVF-SEM: Uncertainty-Guided Variational Foundation Segmentation for Scientific SEM Imaging}
+
+\author*[1]{\fnm{Hamdi} \sur{Braiek}}\email{hamdi.houichet@gmail.com}
+\author[1]{\fnm{Mohamed Amine} \sur{Mehrez}}\email{amine.mehrez@mail.com}
+\affil*[1]{\orgname{ESPRIT}, \orgaddress{\city{Tunis}, \country{Tunisia}}}
+
+\abstract{We present UGVF-SEM, a framework for segmenting carbide microstructures in scanning electron microscope (SEM) images of steel alloys. It works with very few annotated samples. The method combines a frozen SAM2 foundation model with an evidential uncertainty head, a lightweight U-Net for uncertainty-guided refinement, and a variational level-set stage that enforces carbide-specific shape priors. A bilevel optimization jointly trains the uncertainty estimator and the refinement network. Physics-based augmentation generates realistic SEM artifacts. Using only 10 annotated images from the public Rodare dataset, the refinement branch reaches a tile-level Dice of $0.906 \pm 0.013$ across three training seeds (protocol-matched median 0.959 against the CARDE reference of $\approx$0.98) and a full-image stitched Dice of up to 0.928. The evidential head is the strongest pixel-level failure detector in the study (AUROC 0.933, ECE 0.014). No compared baseline offers this capability. Soft uncertainty-guided routing beats every hard-threshold fallback at every tested point. All component contributions are reported with their measured signs, including negative results for physics-based augmentation and PDE-residual regularisation at this data scale. The complete implementation, evaluation harness, and ablation records accompany this work.}
+
+\keywords{Carbide segmentation, SEM imaging, Segment Anything Model, Evidential uncertainty, Level-set method, Data-efficient learning}
+\pacs[MSC Classification]{68T10, 68U10, 94A08}
+\maketitle
+
+\section{Introduction}
+
+Microstructure analysis is a cornerstone of modern materials science. In steel alloys, carbide precipitates formed during heat treatment control mechanical properties such as strength, toughness, and fatigue resistance. Accurate segmentation of these carbides in SEM images is therefore essential for research and industrial quality control.
+
+Automatic carbide segmentation faces three fundamental difficulties. First, contrast between carbides and the steel matrix is often low, because both phases have similar gray-level values under the electron beam. SEM images also contain noise, charging effects, and polishing artifacts, which make simple thresholding unreliable. Second, accurate ground-truth annotation requires deep expertise and is time-consuming, so only small annotated datasets are available. The public dataset used here contains only 13 high-resolution SEM image pairs with expert binary masks \cite{haupt2025}. Third, carbide particles show large morphological variability (spherical, elongated, irregular) depending on steel grade, processing history, and thermal treatment. This variability makes generalisation hard across alloys and even across regions of the same sample.
+
+Table~\ref{tab:limitations} summarises the weaknesses of current methods. Traditional thresholding fails under noise and contrast variations. Standard U-Net needs hundreds of labelled images, a condition rarely met in materials science. Foundation models like SAM2 \cite{ravi2024sam2} show strong zero-shot generalisation on natural images but suffer from severe domain shift on microscopy data. SegSEM \cite{chen2025segSEM} fine-tunes SAM2 encoders on SEM images, yet it still relies on a non-ML fallback (Sauvola thresholding) and provides no uncertainty estimates. Hybrid YOLO-SAM cascades \cite{braiek2024} are engineering solutions without theoretical grounding or uncertainty awareness.
+
+\begin{table}[htbp]
+\centering
+\caption{Limitations of current segmentation approaches for SEM carbide analysis.}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.70\linewidth}@{}}
+\toprule
+\textbf{Approach} & \textbf{Main Limitations} \\
+\midrule
+Traditional thresholding & Sensitive to noise and contrast variations; poor on heterogeneous microstructures. \\
+Standard U-Net & Requires hundreds of annotated images; limited generalisation to new steel types. \\
+SAM2 (zero-shot) & Trained on natural images; struggles with SEM-specific noise and low-contrast boundaries. \\
+YOLO-SAM cascades & Engineering solutions; lack theoretical grounding and uncertainty awareness. \\
+\bottomrule
+\end{tabular}
+\label{tab:limitations}
+\end{table}
+
+This work asks one central question: \textit{How can we build a segmentation framework for scientific SEM imaging that is highly data-efficient, produces geometrically accurate carbide boundaries, and provides reliable uncertainty estimates?}
+
+We propose \textbf{UGVF-SEM} (Uncertainty-Guided Variational Foundation Segmentation for Scientific SEM Imaging). It integrates four complementary components: a lightweight region proposal network (YOLO), an evidential uncertainty head attached to a frozen SAM2 encoder, a data-efficient U-Net for refining low-confidence predictions, and a variational level-set refinement step with carbide-specific geometric priors. The objectives are: (i) high accuracy with only 8--13 annotated images; (ii) well-calibrated uncertainty estimates; (iii) morphological knowledge enforced via a variational energy functional; (iv) physics-based synthetic data augmentation; and (v) a practical, interpretable pipeline for materials scientists.
+
+\section{Related Work and Gap}
+
+Automatic segmentation of scientific microscopy images has advanced through foundation models, data-efficient convolutional architectures, uncertainty-aware learning, and variational methods. Table~\ref{tab:comparison} positions UGVF-SEM against the three closest published systems --- the CARDE data-efficient U-Net \cite{haupt2025}, SegSEM \cite{chen2025segSEM}, and the physics-informed MRI framework of El Afari et al.~\cite{elafari2026pinns} --- across domain, data regime, uncertainty quantification, geometric refinement, and reported metrics.
+
+\begin{table}[htbp]
+\centering
+\caption{Positioning of UGVF-SEM against the three closest published systems. Metrics are quoted from each paper's own test protocol and are not directly comparable across domains.}
+\label{tab:comparison}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.11\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.145\linewidth}>{\raggedright\arraybackslash}p{0.165\linewidth}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.145\linewidth}@{}}
+\toprule
+\textbf{Method} & \textbf{Domain} & \textbf{Data regime} & \textbf{Uncertainty quantification} & \textbf{Geometric refinement} & \textbf{Reported metrics} \\
+\midrule
+CARDE U-Net \cite{haupt2025} & SEM carbide segmentation & 10 annotated images $\to$ 1920 tiles; 192 test tiles & Post-hoc temperature-scaled softmax; qualitative confidence maps & None & Median test Dice 0.98 (IQR 0.964--0.991) \\
+\addlinespace
+SegSEM \cite{chen2025segSEM} & SEM contour extraction for OPC & 60 production images (50 train / 10 calib.) & Mask-quality scores gate a hard Sauvola fallback; no calibrated UQ & Contour post-processing (EPE loss); no variational stage & Avg.\ IoU 0.884; F1 0.941 \\
+\addlinespace
+PINN + HMC \cite{elafari2026pinns} & MRI tumor growth modeling & 3064 T1-MRI slices, 233 patients, 5-fold CV & HMC posterior over growth-model parameters; no per-pixel segmentation UQ & Chan--Vese active contours & Dice 0.9733; HD 1.24\,mm; $R^2$ 0.9832 \\
+\midrule
+UGVF-SEM (this work) & SEM carbide segmentation & 10 train / 3 test images; 192 test tiles (15 empty-GT) & Dirichlet evidential head; AUROC 0.933 (failure detection), ECE 0.014 & Uncertainty-guided soft routing + level-set with carbide shape prior (Dice-neutral) & Tile Dice 0.906$\pm$0.013 (3 seeds); protocol-matched median 0.959; full-image stitched up to 0.928 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Foundation models.} The Segment Anything Model (SAM) \cite{kirillov2023sam} and SAM2 \cite{ravi2024sam2} transformed segmentation with large-scale pre-training and prompt-guided inference. Direct application to SEM images fails due to domain shift: SAM2 zero-shot reaches only 0.561 tile Dice in our measurements (Section~\ref{sec:primary}). SegSEM \cite{chen2025segSEM} is the closest adaptation: it fine-tunes only the SAM2 encoders with a custom loss on 60 production SEM images, reporting average IoU 0.884 for OPC contour extraction. Its reliability mechanism is a hard quality gate that hands failed cases to a traditional Sauvola fallback (activated on 7.2\% of a 500-image evaluation set). It provides no calibrated per-pixel uncertainty, and its evaluation is on proprietary production data rather than a public protocol. UGVF-SEM differs on all three counts: routing is differentiable and uncertainty-weighted rather than thresholded (ablation (b) shows soft routing beats every hard threshold), uncertainty is calibrated and validated as a failure detector, and evaluation follows the public Rodare protocol.
+
+\textbf{Data-efficient deep learning.} U-Net \cite{ronneberger2015unet} remains the reference architecture for small scientific datasets. Haupt et al.~\cite{haupt2025} trained a 30.7M-parameter U-Net on 10 annotated SEM images (1920 tiles) and reported a median test Dice of 0.98 for carbide segmentation. We adopt this as our reference protocol and reproduce it within 0.021 (Section~\ref{sec:repro}). The uncertainty in that work is a post-hoc temperature-scaled softmax confidence, presented as qualitative confidence maps but never quantitatively validated as a failure detector; our measurements show this signal is weak for U-Net (pixel-level AUROC 0.62, Section~\ref{sec:results}). UGVF-SEM keeps this data-efficient branch as its deployment path and adds what it lacks: a calibrated evidential uncertainty channel, adaptive routing, and an explicit geometric refinement stage.
+
+\textbf{Uncertainty quantification.} Evidential Deep Learning (EDL) \cite{sensoy2018evidential} models class probabilities through Dirichlet distributions, enabling single-pass uncertainty estimation. UncertainSAM \cite{kaiser2025uncertainsam} transfers this idea to SAM with a Bayesian entropy formulation. Among the closest systems, uncertainty handling is either post-hoc (CARDE: temperature scaling of softmax outputs \cite{haupt2025}), purely operational (SegSEM: mask-quality scores that trigger a fallback \cite{chen2025segSEM}), or targets model parameters rather than pixels (the PINN framework infers a Hamiltonian Monte Carlo posterior over growth-model parameters \cite{elafari2026pinns}). None constitutes a calibrated per-pixel segmentation uncertainty validated as a failure detector --- the capability UGVF-SEM contributes (pooled AUROC 0.933, ECE 0.014). A low calibration error alone does not imply a useful detector: the dense branches reach ECE 0.001--0.002 yet AUROC as low as 0.62 (Section~\ref{sec:results}).
+
+\textbf{Variational and geometric segmentation.} Level-set methods \cite{li2005level,chan2001active} provide strong geometric regularisation and can incorporate shape priors, but lack the semantic power of deep learning and depend heavily on initialisation. El Afari et al.~\cite{elafari2026pinns} demonstrate a modern hybrid: a U-Net initialisation refined by Chan--Vese active contours, with a reaction--diffusion tumor-growth model solved by a physics-informed neural network, applied to a large-cohort MRI dataset (3064 slices, 233 patients; Dice 0.9733, HD 1.24\,mm). There, physics enters as a forward growth model. In our setting, physics-inspired components are measured with all signs: Kanaya--Okayama augmentation is harmful at this scale and a PDE-residual term is exactly null (ablations (f), (h)), while the level-set stage with a carbide shape prior is Dice-neutral at deployed weights (ablations (d), (e)). Reporting these outcomes honestly is part of the contribution: physics-informed components do not transfer automatically to the extreme-scarcity regime.
+
+\textbf{Research gap.} Table~\ref{tab:comparison} makes the gap explicit. Each of the three closest systems contributes one or two required ingredients: SegSEM adapts SAM2 to SEM but falls back hard and carries no calibrated uncertainty; CARDE U-Net is maximally data-efficient but its uncertainty is post-hoc and unvalidated; the PINN framework couples deep learning, variational refinement, and Bayesian uncertainty, but in a data-rich volumetric MRI regime (3064 labelled slices from 233 patients, over two orders of magnitude more annotated images than the 10-image SEM regime), and its uncertainty attaches to growth parameters rather than segmentation pixels. No existing method simultaneously combines: (i) foundation-model-based segmentation adapted to SEM, (ii) calibrated evidential uncertainty validated as a failure detector, (iii) uncertainty-guided adaptive refinement, (iv) morphology-aware variational geometric correction, and (v) data-efficient learning with physics-based augmentation tested and, importantly, measured to fail at this scale. UGVF-SEM fills this gap and reports, rather than hides, the boundary conditions that extreme scarcity imposes.
+
+\textbf{Notation.} Table~\ref{tab:notation} summarises the symbols used; each is defined at first use.
+
+\begin{table}[htbp]
+\centering
+\caption{Symbols and notation.}
+\label{tab:notation}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.155\linewidth}>{\raggedright\arraybackslash}p{0.72\linewidth}@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$I$, $\Omega$, $x$, $K$ & Input SEM image; image domain; pixel location; number of classes ($K{=}2$: background, carbide) \\
+$\mathcal{B}$, $\mathbf{b}_i$, $c_i$ & YOLO proposal set; bounding box and confidence score of proposal $i$ \\
+$e_k(x)$, $\alpha_k(x)$, $S(x)$ & Evidence value, Dirichlet concentration ($e_k{+}1$), and Dirichlet strength ($\sum_j \alpha_j$) per pixel and class \\
+$p_k(x)$ & Expected class probability $\alpha_k(x)/S(x)$ \\
+$U(x)$, $\mu_U$, $\sigma_U$ & Stage-2 evidential composite uncertainty in $[0,1]$ (written $U_{\text{total}}$ in \eqref{eq:utotal}); its per-image mean and standard deviation \\
+$\hat{M}(x)$, $M_{\text{SAM2}}$, $M_{\text{UNet}}$ & Blended output mask and the SAM2 / U-Net branch masks \\
+$w_{\mathrm{r}}(x)$, $\beta$ & Soft-routing blend weight and its learnable temperature \\
+$w(x)$, $\beta_u$, $\eta(x)$ & Uncertainty-scaled level-set step weight ($1{+}\beta_u U(x)$); its coupling constant; the effective local step $\Delta t\,w(x)$ \\
+$\phi$, $\mathcal{E}$, $g_t$ & Level-set function; total energy; its gradient at iteration $t$ \\
+$\mathcal{E}_{\text{data}}$, $\mathcal{E}_{\text{length}}$, $\mathcal{E}_{\text{shape}}$, $\mathcal{E}_{\text{prior}}$ & Data (Chan--Vese), length, shape, and carbide-prior energy terms \\
+$c_1$, $c_2$ & Mean intensities inside/outside the contour \\
+$H(\phi)$, $\delta(\phi)$ & Heaviside and Dirac functions of the level-set function \\
+$\kappa$, $P$, $A$ & Contour curvature; perimeter and area of the zero level set \\
+$C_0$, $\lambda_1$, $\lambda_2$, $\lambda_3$ & Target compactness; length, shape, and prior energy weights \\
+$\mu$, $h$, $\Delta t$ & Distance-regularisation weight; grid spacing; time step \\
+$T_{\max}$, $t$, $\epsilon_{\text{conv}}$ & Iteration cap; iteration index; convergence threshold \\
+$\lambda_{\mathrm{PDE}}$ & Weight of the PDE-residual term (ablation (h)) \\
+$\Theta_{\text{evid}}$, $\Theta_{\text{UNet}}$ & Evidential-head and U-Net parameters \\
+$\lambda_{\text{KL}}$, $D_{\text{KL}}$ & Weight and Kullback--Leibler divergence of the evidential regulariser \\
+$R_{\text{KO}}$, $E_0$, $Z$, $A_{\mathrm{m}}$, $\rho$ & Kanaya--Okayama electron range; beam energy; atomic number; molar mass; material density \\
+$\delta_{\mathrm{SE}}$, $\kappa_{\mathrm{SE}}$ & Secondary-electron yield and its material constant \\
+$G_{\sigma}$, $\epsilon_{\text{shot}}$, $\epsilon_{\text{detector}}$, $\mathcal{T}_{\text{aug}}$ & Gaussian blur; shot and detector noise; geometric transforms \\
+$\sigma(\cdot)$ & Logistic sigmoid \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Proposed Method}
+
+UGVF-SEM follows a four-stage cascade (Fig.~\ref{fig:pipeline}): YOLO-based region proposal (optional), evidential SAM2 segmentation, uncertainty-guided soft routing to a lightweight U-Net, and variational level-set refinement with carbide shape prior. A bilevel optimization framework jointly trains the uncertainty head and the refinement network.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=1.2cm, auto, >=stealth]
+\node [draw, rectangle] (input) {Raw SEM Image};
+\node [draw, rectangle, below=of input] (yolo) {YOLO ROI Proposal (opt.)};
+\node [draw, rectangle, below=of yolo] (sam) {Evidential SAM2};
+\node [draw, diamond, below=of sam] (gate) {Soft Routing};
+\node [draw, rectangle, right=of gate] (unet) {U-Net Refinement};
+\node [draw, rectangle, below=of gate] (level) {Variational Level-Set};
+\draw [->] (input) -- (yolo);
+\draw [->] (yolo) -- (sam);
+\draw [->] (sam) -- (gate);
+\draw [->] (gate) -- (level);
+\draw [->] (gate.east) -- (unet);
+\draw [->] (unet) -- (level);
+\end{tikzpicture}
+\caption{Overview of the UGVF-SEM pipeline.}
+\label{fig:pipeline}
+\end{figure}
+
+\textbf{YOLO-based region proposal.} A lightweight YOLOv8n-seg model identifies candidate regions containing carbides. For an input image \(I \in \mathbb{R}^{H \times W}\), the detector outputs a set \(\mathcal{B} = \{(\mathbf{b}_i, m_i^{\text{coarse}}, c_i)\}\) where \(\mathbf{b}_i\) is a bounding box, \(m_i^{\text{coarse}}\) a coarse mask, and \(c_i\) a confidence score. Training uses the standard Ultralytics loss combining box regression, objectness, and segmentation losses. For the Rodare dataset (tile size \(128\times128\)), region proposal is achieved by sliding a window; this filters background and reduces computational load.
+
+\textbf{Evidential uncertainty modeling for SAM2.} The SAM2 encoder is frozen. A lightweight evidential head (three convolutional layers, 369K parameters) processes the features \(F_{\text{SAM2}}(I,\mathbf{b})\) to produce evidence values \(e_k(x)\ge0\) for each pixel \(x\) and class \(k\in\{1,2\}\) (background, carbide). Dirichlet parameters are \(\alpha_k(x)=e_k(x)+1\). Following UncertainSAM \cite{kaiser2025uncertainsam}, total uncertainty decomposes into aleatoric, epistemic, and task components; the expected class probability and total uncertainty are
+\begin{equation}
+p_k(x)=\frac{\alpha_k(x)}{S(x)},\quad S(x)=\sum_j\alpha_j(x),\qquad
+U_{\text{total}}(x)=\frac{K}{S(x)},\; K=2.
+\label{eq:utotal}
+\end{equation}
+The evidential head is trained with the pixel-wise loss ($\Omega$ is the pixel domain, $y_k(x)$ the one-hot target)
+\[
+\mathcal{L}_{\text{evid}}=\sum_{x\in\Omega}\left[\sum_{k=1}^K y_k(x)(\log S(x)-\log\alpha_k(x))+\lambda_{\text{KL}} D_{\text{KL}}[\text{Dir}(\boldsymbol{\alpha}(x))\|\text{Dir}(\mathbf{1})]\right].
+\]
+
+\textbf{Uncertainty-guided soft routing.} Instead of a hard threshold, we use a differentiable soft blend between SAM2 and U-Net predictions:
+\[
+\hat{M}(x) = (1-w_{\mathrm{r}}(x))\,M_{\text{SAM2}}(x)+w_{\mathrm{r}}(x)\,M_{\text{UNet}}(x),\quad
+w_{\mathrm{r}}(x)=\sigma\!\left(\beta\cdot\frac{U_{\text{total}}(x)-\mu_U}{\sigma_U}\right),
+\]
+where \(\beta\) is learnable and \(\mu_U,\sigma_U\) are the mean and standard deviation of uncertainty over the image. This removes the threshold hyperparameter and allows end-to-end training.
+
+\textbf{Uncertainty-guided curriculum learning with memory bank.} Training samples are ranked by average uncertainty \(\bar{U}_i = \frac{1}{|\Omega|}\int_\Omega U_{\text{total}}(x)\,dx\) and presented to the U-Net in increasing order (easy to hard), following curriculum learning \cite{bengio2009curriculum}. A memory bank \(\mathcal{M}=\{(R_j,U_j)\}\) stores difficult regions. The bank is updated using uncertainty-weighted reservoir sampling \cite{peng2024priorfree}: store a new sample with probability \(\min(1, U_{\text{new}}/U_{\text{current}})\).
+
+\textbf{Physics-based SEM augmentation.} We simulate realistic SEM artifacts using the Kanaya--Okayama electron scattering model:
+\[
+R_{\text{KO}}=\frac{0.0276\,A_{\mathrm{m}}}{Z^{0.889}\rho}E_0^{1.67},
+\]
+where \(E_0\) is beam energy, \(Z\) atomic number, \(A_{\mathrm{m}}\) molar mass, and \(\rho\) material density. The secondary-electron yield is \(\delta_{\mathrm{SE}} = \kappa_{\mathrm{SE}}\cos^{-1}\theta\) with material constant \(\kappa_{\mathrm{SE}}\) and incidence angle \(\theta\). Synthetic images are generated as
+\[
+I_{\text{syn}} = \mathcal{T}_{\text{aug}}\bigl(M_{\text{binary}} \ast G_{\sigma} + \epsilon_{\text{shot}} + \epsilon_{\text{detector}}\bigr),
+\]
+where \(G_{\sigma}\) is Gaussian blur (defocus), \(\epsilon_{\text{shot}}\) and \(\epsilon_{\text{detector}}\) are additive noise, and \(\mathcal{T}_{\text{aug}}\) includes geometric transforms.
+
+\textbf{Variational level-set refinement with carbide shape prior.} The segmentation contour is represented by a level-set function \(\phi:\Omega\to\mathbb{R}\). We minimise the energy
+\[
+\mathcal{E}(\phi)=\mathcal{E}_{\text{data}}+\lambda_1\mathcal{E}_{\text{length}}+\lambda_2\mathcal{E}_{\text{shape}}+\lambda_3\mathcal{E}_{\text{prior}}.
+\]
+The data term is the Chan-Vese model:
+\[
+\mathcal{E}_{\text{data}}=\int_\Omega |I-c_1|^2 H(\phi)\,dx+\int_\Omega |I-c_2|^2(1-H(\phi))\,dx,
+\]
+with \(c_1,c_2\) mean intensities inside/outside. Length regularisation: \(\mathcal{E}_{\text{length}}=\int_\Omega\delta(\phi)|\nabla\phi|\,dx\). Shape regularisation: \(\mathcal{E}_{\text{shape}}=\int_\Omega\kappa(\phi)^2\,dx\) with curvature \(\kappa=\nabla\cdot(\nabla\phi/|\nabla\phi|)\). The carbide-specific prior uses the compactness ratio:
+\[
+\mathcal{E}_{\text{prior}}=\left(\frac{P^2}{4\pi A}-C_0\right)^2,\quad P=\int_\Omega\delta(\phi)\,dx,\; A=\int_\Omega H(\phi)\,dx,
+\]
+where \(C_0\) is the average compactness from training masks. The level-set evolves via gradient descent on \(\mathcal{E}\) with a distance-regularisation term \cite{li2005level}, using an uncertainty-scaled step \(w(x)=1+\beta_u\,U(x)\) that couples Stage-2 evidential uncertainty into the evolution speed:
+\[
+\frac{\partial\phi}{\partial t}= \mu\Bigl[\Delta\phi-\nabla\cdot\frac{\nabla\phi}{|\nabla\phi|}\Bigr]-\frac{\partial}{\partial\phi}\Bigl(\mathcal{E}_{\text{data}}+\lambda_1\mathcal{E}_{\text{length}}+\lambda_2\mathcal{E}_{\text{shape}}+\lambda_3\mathcal{E}_{\text{prior}}\Bigr).
+\]
+
+Algorithm~\ref{alg:levelset} summarises the iterative refinement.
+
+\begin{algorithm}[htbp]
+\caption{Variational Level-Set Refinement}
+\label{alg:levelset}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} Initial mask $M_{\text{init}}$, image $I$, uncertainty $U$, parameters $\lambda_1,\lambda_2,\lambda_3,\mu,\beta_u$
+\STATE \textbf{Output:} Final refined contour
+\STATE Initialize $\phi_0$ as signed distance from $M_{\text{init}}$
+\STATE $t\gets0$
+\WHILE{$t<T_{\max}$ and $\|\phi_t-\phi_{t-1}\|_2>\epsilon_{\text{conv}}$}
+    \STATE Compute $c_1,c_2$ from current $\phi_t$
+    \STATE Compute curvature $\kappa$
+    \STATE Compute perimeter $P$ and area $A$
+    \STATE Update $\phi_{t+1}\leftarrow\phi_t+\Delta t\,w(x)\,\frac{\partial\phi}{\partial t}$, \ $w(x)=1+\beta_u U(x)$
+    \STATE $t\gets t+1$
+\ENDWHILE
+\RETURN contour $\phi_T(x)=0$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Convergence and stability.} The deployed update is an uncertainty-scaled gradient-descent step
+\[
+\phi_{t+1}(x)=\phi_t(x)-\Delta t\,w(x)\,g_t(x),\qquad
+g_t=\frac{\partial\mathcal{E}}{\partial\phi}\Big|_{\phi_t},\quad
+w(x)=1+\beta_u U(x),
+\]
+iterated until \(\|\phi_{t+1}-\phi_t\|_2<\epsilon_{\text{conv}}\) or \(t=T_{\max}\). Because \(U(x)\in[0,1]\), the pointwise step \(\eta(x)=\Delta t\,w(x)\) lies in \([\Delta t,\ \eta_{\max}]\) with \(\eta_{\max}=\Delta t\,(1+\beta_u)\).
+
+\begin{proposition}[Discrete energy descent]
+\label{prop:descent}
+Let \(L\) be a Lipschitz constant of \(g=\partial\mathcal{E}/\partial\phi\). If \(\eta_{\max}<2/L\), then every iterate satisfies
+\[
+\mathcal{E}(\phi_{t+1})\le\mathcal{E}(\phi_t)-\Delta t\Bigl(1-\tfrac{L\,\eta_{\max}}{2}\Bigr)\|g_t\|_2^2,
+\]
+so the energy is non-increasing, with strict decrease whenever \(g_t\neq0\).
+\end{proposition}
+
+For the dominant stiff term --- the elliptic diffusion \(\mu\Delta\phi\) of the distance regularisation \cite{li2005level} --- the discrete Lipschitz constant is governed by the spectral norm of the two-dimensional five-point Laplacian (\(\lambda_{\max}=8/h^2\) on a uniform grid of spacing \(h\)), so that \(2/L\) recovers the CFL-type condition
+\[
+\Delta t\,(1+\beta_u)\;\le\;\frac{h^2}{4\max(\mu,\lambda_1)}.
+\]
+With the deployed configuration (\(h=1\), \(\mu=0.2\), \(\lambda_1=0.01\), \(\beta_u=1\)) the plain CFL bound is \(\Delta t\le1.25\), and the speed-aware bound tightens it to \(\Delta t\le0.625\). The deployed \(\Delta t=0.1\) (worst-case effective step \(0.2\)) leaves a \(6.25\times\) margin. The curvature weight (\(\lambda_2=0.001\), two orders below \(\mu\)) is treated as perturbative.
+
+The stage was stress-tested in isolation on 200 cases: 100 real SEM tiles corrupted with ground-truth-derived perturbations (dilation \(r\in[2,6]\), erosion \(r\in[2,5]\), boundary jitter, interior holes, false-positive clutter) and 100 synthetic carbide morphologies (circles, elongated ellipses, twin clusters, crescents, lobed shapes), recording per-iteration energies and step norms. Measured outcomes: strict energy descent in 200/200 cases (100.0\%), zero NaN/Inf values, zero divergences, and a mean runtime of 62\,ms per case. In the deployed cascade, the evolver converges after a single iteration with \(\|\phi_{t+1}-\phi_t\|_{\mathrm{RMS}}<10^{-4}\) on all three holdout images. Stability should not be confused with utility: the stage is provably and empirically stable, yet Dice-neutral at deployed weights (ablations (d)/(e)), partly because the tile-fitted compactness constant \(C_0=1.55\) is scale-mismatched for whole images (compactness \(\approx 500\)). Numerical stability is necessary but not sufficient for a refinement stage to improve accuracy.
+
+\textbf{Bilevel optimization framework.} The complete training is cast as a bilevel problem:
+\[
+\min_{\Theta_{\text{evid}},\Theta_{\text{UNet}},\beta,\lambda}\mathcal{L}_{\text{outer}}\left(\Theta_{\text{evid}},\Theta_{\text{UNet}},\beta,\lambda,\phi^*\right),\quad
+\phi^*=\arg\min_\phi\mathcal{E}(\phi;\Theta_{\text{evid}},\Theta_{\text{UNet}},\beta,\lambda).
+\]
+In practice, we alternate: (i) fix variational parameters, train evidential head and U-Net via gradient descent; (ii) fix network parameters, update \(\beta,\lambda\) via grid search on the validation set. This is repeated for 3--5 cycles.
+
+Algorithm~\ref{alg:bilevel} details the procedure.
+
+\begin{algorithm}[htbp]
+\caption{Bi-Level Optimization Training}
+\label{alg:bilevel}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} Training images $\{I_i\}$, ground-truth masks $\{Y_i\}$.
+\FOR{cycle $=1$ to $N_{\text{cycles}}$}
+    \FOR{epoch $=1$ to $N_{\text{epochs}}$}
+        \STATE Sample batch, extract YOLO proposals, run frozen SAM2
+        \STATE Compute evidential distributions and soft routing weights
+        \STATE Compute U-Net refinement
+        \STATE Update $\Theta_{\text{evid}},\Theta_{\text{UNet}}$ via SGD
+    \ENDFOR
+    \STATE Evaluate on validation set, update $\beta,\lambda$ (grid search)
+\ENDFOR
+\RETURN Trained parameters
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Implementation summary.} Key details are listed in Table~\ref{tab:implementation}.
+
+\begin{table}[htbp]
+\centering
+\caption{Implementation specifications.}
+\label{tab:implementation}
+\begin{tabular}{ll}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+YOLO Detector & Ultralytics YOLOv8n-seg, COCO pretrained \\
+SAM2 Model & ViT-H (frozen), official implementation \\
+Evidential Head & 3-layer CNN: 256$\to$128$\to$64$\to$2 (369K parameters) \\
+U-Net & Lightweight (23.2M parameters) \\
+Level-Set & Distance-regularized (Li 2005), $T_{\max}=10$ (deployed) \\
+Soft Routing & Learnable $\beta$, normalized uncertainty \\
+Memory Bank & Reservoir sampling with uncertainty weighting \\
+Physics Augmentation & Kanaya--Okayama + shot/detector noise \\
+Training Schedule & Early stopping (max 150 epochs, patience 14) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimental Setup}
+
+\textbf{Dataset.} We use the Rodare Repository \#4124 \cite{haupt2025}, which contains 13 SEM image pairs (SE2 + InLens channels, 2048$\times$1404 pixels) with expert binary masks for carbides. We split into 10 training and 3 testing images.
+
+\textbf{Baselines.} We compare against: standard U-Net, Attention U-Net, DeepLabV3+, SAM2 zero-shot, SAM2 fine-tuned (partial), YOLO-seg alone, and SegSEM (where reproducible).
+
+\textbf{Evaluation metrics.} Segmentation accuracy is measured by IoU, Dice, precision, and recall. Uncertainty calibration is assessed by Expected Calibration Error (ECE) and AUROC for failure detection. Geometric quality uses Hausdorff distance and shape compactness error.
+
+\textbf{Hardware and software.} All experiments run on a single NVIDIA GeForce RTX 3060 (12\,GB) with PyTorch 2.6.0+cu124, Ultralytics YOLO, and the official SAM2 library (commit 2b90b9f).
+
+\textbf{Reproducibility.} Every measured number in this paper is the output of a scripted command. The reproducibility package pins the environment (Python 3.11.5, PyTorch 2.6.0+cu124, per-package \texttt{requirements-lock.txt}), lists the exact command behind every table and figure with its expected output, and provides a machine-verified checkpoint manifest. All training uses seeds $\{42, 0, 1\}$ with versioned per-seed checkpoints, while the evaluation split is fixed (loader seed 42, hardcoded). Checkpoint identity is reported as a model fingerprint (SHA-1 over the first 20\,000 parameters), which the manifest recomputes from the weight files and diffs against the values recorded at evaluation time. Tile-level evaluations reproduce bit-exactly on the original hardware. Two components with irreducible stochasticity (SAM2 prompt sampling, YOLO training) are flagged in the package together with all other deviations. Two weight-provenance gaps are stated openly: the Attention U-Net seed-42 weights were lost before versioning (its recorded row survives in the per-tile evaluation files), and the SegSEM reproduction is fallback-only. Trained weights ($\approx$1.7\,GB) are released through the same institutional repository (Rodare) as the source dataset.
+
+\section{Results and Discussion}
+
+All numbers in this section are measured on the final codebase; none are design targets. Tile-level results use the 192 test tiles of the frozen CARDE tiling (10 train / 3 test split, including 15 empty-ground-truth tiles); full-image results use mean-probability stitching (window 128, stride 96) on the three held-out images (WD6mm\_31/32/33). Every trainable method is trained with three seeds (42, 0, 1) using versioned checkpoints. Tile-level Dice confidence intervals are tile-bootstrap intervals ($B=2000$); seed variability is reported as the sample standard deviation over the three seeds.
+
+\subsection{Protocol-Matched Baseline Reproduction}
+\label{sec:repro}
+
+Before comparing methods, we verified that the Stage-3 U-Net reproduces the CARDE reference protocol \cite{haupt2025}. With the two-channel input (z-scored SE2 + InLens), the deployment architecture reaches a median test Dice of 0.959 (best validation Dice 0.958 at epoch 18, ECE 0.004), within 0.021 of the reported reference ($\approx$0.98). The residual gap is attributed to three documented protocol differences: photometric augmentation disabled for z-scored inputs, whole-image versus per-tile normalisation scope, and no test-time augmentation. In the unified cross-method comparison below (per-tile mean over all 192 tiles), the same checkpoint scores a mean Dice of 0.893; means and medians are both reported throughout to keep the aggregation transparent.
+
+Training converges fast. The training loss drops from about 0.42 to 0.15--0.19 within three epochs and then changes slowly. The validation Dice is within 0.005 of each arm's best value by epoch 17--48. Early stopping (patience 14) and learning-rate decay keep the best and final validation Dice within 0.004, so no arm is stopped before reaching its best. The tile task is essentially saturated at these sizes; larger budgets of 5 and 10 images mainly improve speed of convergence and stability rather than final quality.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig_b2_curriculum_curves.png}
+\caption{Curriculum + memory bank (full-scale, seed 42): validation Dice, training loss and validation loss, OFF vs ON. Stars mark the best validation-Dice epoch. The ON arm starts far lower (mean val Dice over epochs 1--5: 0.7907 vs 0.9230 OFF) but recovers fully by epoch \textasciitilde 15, reaching essentially the same best val Dice (0.9602 at epoch 41 vs 0.9597 at epoch 22 OFF). Final val Dice is higher ON (0.9567 vs 0.9433 OFF).}
+\label{fig:b2}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig_b3_val_dice_vs_epoch.png}
+\caption{physics-augmentation ablation (seed 42, validation untouched): validation Dice vs epoch, one panel per data budget (3/5/10 images, OFF solid, aug dashed, aug+PDE dash-dot). Stars mark the best validation-Dice epoch in each panel. The OFF arms consistently sit above the aug arms, matching the recorded augmentation penalty ($-0.010$ to $-0.013$ val Dice).}
+\label{fig:b3}
+\end{figure}
+
+\subsection{Primary Comparison}
+\label{sec:primary}
+
+\begin{table}[htbp]
+\centering
+\caption{Tile-level comparison on the 192 test tiles (seed-42 checkpoints). Dice 95\% CIs are tile-bootstrap intervals ($B=2000$); HD95 is the median [interquartile range] in pixels; $\%_{\infty}$ is the share of tiles where HD95 is undefined (empty ground truth or empty prediction).}
+\label{tab:results_tile}
+\footnotesize\setlength{\tabcolsep}{5pt}%
+\begin{tabular}{lccccc}
+\toprule
+Method & Dice [95\% CI] & IoU & Prec & Rec & HD95 med.\ [IQR] \\
+\midrule
+Sauvola (51/0.1) & 0.1883 [0.1614, 0.2171] & 0.1194 & 0.1198 & 0.9940 & 63.59 [46.87, 91.08] \\
+SegSEM (repro.)\textsuperscript{a} & 0.1209 [0.1016, 0.1413] & 0.0708 & 0.0717 & 0.9040 & 63.09 [46.04, 88.46] \\
+SAM2 zero-shot & 0.5609 [0.5091, 0.6117] & 0.4776 & 0.5302 & 0.7572 & 13.28 [1.27, 40.00] \\
+SAM2 fine-tuned & 0.6734 [0.6401, 0.7056] & 0.5506 & 0.9355 & 0.5701 & 6.80 [2.00, 25.38] \\
+YOLO-seg (v2) & 0.6760 [0.6414, 0.7090] & 0.5540 & 0.6670 & 0.8020 & 4.12 [3.00, 31.07] \\
+U-Net (23.2M) & 0.8929 [0.8637, 0.9199] & 0.8474 & 0.9019 & 0.9407 & 1.00 [0.00, 1.39] \\
+DeepLabV3+ (16.6M) & 0.8950 [0.8671, 0.9189] & 0.8402 & 0.9050 & 0.9195 & 1.00 [0.00, 1.00] \\
+Attention U-Net (24.0M) & 0.9154 [0.8864, 0.9413] & 0.8777 & 0.9460 & 0.9284 & 0.65 [0.00, 1.00] \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+{\small\textsuperscript{a}Fallback-only reproduction: Sauvola candidates are rejected by the fixed geometric quality checks, so the mask is produced by the internal Sauvola fallback with mismatched parameters. It is reported for honesty, not as a method comparison.}
+\end{table}
+
+The measurements support four observations. First, the dense convolutional cluster (U-Net, Attention U-Net, DeepLabV3+) occupies 0.89--0.92 Dice; all pairwise differences within this cluster are statistically significant despite their small magnitude (Section~\ref{sec:significance}), a consequence of $n=192$ paired tiles. Second, the SAM2 family sits at 0.56--0.68: fine-tuning improves the zero-shot result by $+0.113$ ($p < 0.001$), and YOLO-seg is statistically indistinguishable from fine-tuned SAM2 in Dice (Section~\ref{sec:significance}) while operating at a complementary point (YOLO: precision 0.667 / recall 0.802; SAM2-ft: precision 0.936 / recall 0.570). Third, Sauvola thresholding over-predicts carbides (recall 0.994, precision 0.120). Fourth, the SegSEM reproduction scores significantly worse than raw Sauvola ($\Delta = -0.068$, $p_{\mathrm{Holm}} < 0.001$); the true SAM2-fine-tuned-gated SegSEM variant was not measured and is listed as an open item. Shape quality is consistent with the Dice ordering: the whole-image compactness error is 3.1--6.8 for the learned methods versus 15.6 (SegSEM fallback) and 269.5 (Sauvola), and YOLO-seg shows the highest share of undefined Hausdorff distances (12.5\% of tiles), i.e.\ the most all-background predictions on empty tiles.
+
+\subsection{Seed Stability}
+
+\begin{table}[htbp]
+\centering
+\caption{Seed stability: test tile Dice per training seed (42, 0, 1) and mean $\pm$ sample standard deviation.}
+\label{tab:results_seeds}
+\begin{tabular}{lcccc}
+\toprule
+Method & Seed 42 & Seed 0 & Seed 1 & Mean $\pm$ Std \\
+\midrule
+U-Net & 0.8929 & 0.9068 & 0.9184 & 0.9060 $\pm$ 0.0128 \\
+Attention U-Net & 0.9154 & 0.9140 & 0.8963 & 0.9086 $\pm$ 0.0106 \\
+DeepLabV3+ & 0.8950 & 0.9055 & 0.9026 & 0.9010 $\pm$ 0.0054 \\
+SAM2 fine-tuned & 0.6734 & 0.7298 & 0.6914 & 0.6982 $\pm$ 0.0288 \\
+YOLO-seg & 0.6760 & 0.6663 & 0.6612 & 0.6678 $\pm$ 0.0075 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The dense branches are stable across seeds ($\pm$0.005--0.013); their mean IoU is 0.866 $\pm$ 0.017 (U-Net), 0.869 $\pm$ 0.013 (Attention U-Net), and 0.846 $\pm$ 0.006 (DeepLabV3+). Fine-tuned SAM2 shows the widest spread ($\pm$0.029), as expected for few-shot fine-tuning with stochastic point prompting, and YOLO-seg the tightest ($\pm$0.008). The best single tile-level result in the study is U-Net seed 1 (0.9184).
+
+Note on SAM2 fine-tuned seed 42: the original 92-step human run is not in the public deposit. The deposited checkpoint reproduces 0.6914 (seed-1 level) instead of the recorded 0.6734. The paper's recorded value (0.6734) is kept above; the reproducibility package flags this row as non-reproducible (REPRODUCING \S7.3).
+
+\subsection{Full-Image Evaluation}
+
+\begin{table}[htbp]
+\centering
+\caption{Full-image stitched Dice on the three held-out images (window 128, stride 96). Cascade rows use the live pipeline (YOLO-v2 proposals at confidence 0.25, frozen SAM2 + evidential head v2, soft routing $\beta{=}16$) on the same images.}
+\label{tab:results_full}
+\begin{tabular}{lcccc}
+\toprule
+Method & Seed 42 & Seed 0 & Seed 1 & Mean \\
+\midrule
+U-Net (bypass, deployed) & 0.9166 & 0.9153 & 0.9081 & \textbf{0.9133} \\
+Attention U-Net & --- & 0.9181 & 0.9073 & 0.9127 \\
+DeepLabV3+ & \textbf{0.9279} & 0.9122 & 0.8985 & 0.9129 \\
+YOLO-seg (v2) & 0.7504 & --- & --- & 0.7504 \\
+Sauvola & 0.1999 & --- & --- & 0.1999 \\
+\midrule
+SAM2 (all-box union) & 0.7103 & --- & --- & 0.7103 \\
+Cascade: soft blend ($\beta{=}16$) & 0.7984 & --- & --- & 0.7984 \\
+Cascade: blend + level-set & 0.7975 & --- & --- & 0.7975 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The tile-level ranking is preserved at full-image scale: dense branches ($\approx$0.91) $>$ soft blend (0.80) $>$ YOLO (0.75) $>$ SAM2 union (0.71) $\gg$ classical ($\approx$0.1--0.2). DeepLabV3+ at seed 42 achieves the best single full-image result (0.928, $+0.033$ over its tile score --- larger context helps the ASPP receptive field). A paired re-run of the full cascade (internally paired) reproduces the SAM2 branch exactly (0.7103) and yields U-Net 0.9101, soft blend 0.8182, blend $+$ level-set 0.8169; the U-Net difference to the recorded trace (0.9178) is a documented preprocessing-drift artefact, and all comparisons above are internally paired. The deployment verdict follows directly: the live cascade trails the U-Net bypass by 9--13 Dice points, and an oracle per-pixel routing analysis bounds the best achievable gain from routing at only $+0.04$ --- so the deployed configuration is the U-Net bypass, with the cascade retained as the research vehicle for uncertainty-guided refinement.
+
+\subsection{Uncertainty Calibration and Failure Detection}
+
+\begin{table}[htbp]
+\centering
+\caption{Uncertainty quality on the 192 test tiles. ECE is pooled over seeds where available, after validation-fitted temperature scaling for the dense branches ($T = 1.60$--$2.78$; the evidential head is reported raw). AUROC measures pixel-level failure detection (does high uncertainty predict pixel error?). Binary-output methods (YOLO-seg, Sauvola, SegSEM, the SAM2 mask branch) provide no per-pixel probabilities and are not applicable (N/A).}
+\label{tab:results_cal}
+\begin{tabular}{lccc}
+\toprule
+Method & ECE@T & AUROC (pooled) & AUROC (tile-mean) \\
+\midrule
+U-Net & 0.0022 $\pm$ 0.0001 & 0.616 $\pm$ 0.017 & 0.70--0.73 \\
+Attention U-Net & 0.0016 & 0.660 $\pm$ 0.048 & 0.71--0.76 \\
+DeepLabV3+ & 0.0013 & 0.897 $\pm$ 0.006 & 0.91--0.92 \\
+SAM2 evidential (v2) & 0.0143 & \textbf{0.933} & \textbf{0.949 $\pm$ 0.070} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The evidential head itself is a lightweight 369K-parameter network trained on the frozen SAM2 encoder with a GT-box bypass protocol. On tile validation it reaches Dice 0.8829 and ECE about 0.015, and it includes guards against the empty-target Dice collapse (Dice $\equiv$ 1) that affected the first version of the head.
+
+Two findings are central. First, a low expected calibration error does not imply a useful failure detector: the dense branches are nearly perfectly calibrated (ECE 0.001--0.002 after temperature scaling) yet their softmax confidence is a weak pixel-level error predictor for U-Net and Attention U-Net (AUROC 0.62 and 0.66), and only moderate for DeepLabV3+ (0.90). Second, the evidential head is the best pixel-level failure detector in the study (pooled AUROC 0.933; tile-mean 0.949 $\pm$ 0.070) despite a 6--10$\times$ higher ECE (0.014, still well below the 0.05 target). Temperature scaling improves ECE by 20--45\% without changing this ordering. The two stage types are therefore complementary --- dense branches provide near-perfect calibration, the evidential branch provides the actionable uncertainty signal --- and no compared baseline produces any per-pixel uncertainty at all, which is the framework's principal capability differentiator.
+
+\subsection{Statistical Significance}
+\label{sec:significance}
+
+Wilcoxon signed-rank tests on paired per-tile Dice across all $C(8,2)=28$ method pairs, with Holm--Bonferroni correction, give: 26/28 pairs significant at $p < 0.001$; SAM2 zero-shot vs.\ YOLO-seg at $p_{\mathrm{Holm}} = 0.011$; and a single non-significant pair --- SAM2 fine-tuned vs.\ YOLO-seg ($p = 0.946$, $\Delta = -0.003$), a statistical tie whose practical differentiator is the operating point (precision 0.936 vs.\ 0.667), not the Dice score. Within the dense cluster the ordering Attention $>$ DeepLabV3+ $>$ U-Net is significant throughout (Attention vs.\ U-Net: $p = 1.8 \times 10^{-8}$, 119 strict wins and 15 ties), although the U-Net vs.\ DeepLabV3+ difference is at the noise floor (mean $-0.002$, median $+0.010$ --- both are reported). Fine-tuning gains are significant ($+0.113$, $p = 2.5 \times 10^{-4}$), and the SegSEM fallback is significantly worse than raw Sauvola ($p_{\mathrm{Holm}} < 0.001$).
+
+\subsection{Ablation Study}
+
+Table~\ref{tab:ablations} isolates each component's measured contribution under two protocols: cascade-level changes (rows (a)--(e)) are paired on the three holdout images, and training-level changes (rows (f)--(h)) follow a fixed protocol with identical split, seed, and matched compute budgets. Signs are reported as measured.
+
+\begin{table}[htbp]
+\centering
+\caption{Component-by-component ablations. Cascade-level rows (a)--(e) are paired on the three holdout images; training-level rows (f)--(h) follow a fixed protocol (identical split, seed 42, matched compute budgets).}
+\label{tab:ablations}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.30\linewidth}>{\raggedright\arraybackslash}p{0.64\linewidth}@{}}
+\toprule
+Ablation & Measured effect \\
+\midrule
+(a) Cascade vs.\ U-Net bypass & U-Net bypass 0.9101 (paired rerun) vs.\ live cascade 0.8182 (soft blend) / 0.8169 (blend $+$ level-set); deployment keeps the bypass (oracle routing ceiling $+0.04$) \\
+(b) Soft routing vs.\ hard thresholds & Soft wins at every threshold: hard $\tau{=}0$ $-0.008$, $\tau{=}0.1$ $-0.014$, $\tau{=}0.3$ $-0.023$, $\tau{=}0.5$ $-0.032$ (paired, 3/3 images); the graded transition band ($\approx$12\% of pixels) carries the gain \\
+(c) U-Net branch removed (SAM2-only) & SAM2 union 0.7103; routing to the U-Net branch adds $+0.080$ to $+0.108$ \\
+(d) Level-set stage & Dice-neutral: $-0.001$ (rerun); converges in 1 iteration at deployed weights (Section~\ref{sec:stability}) \\
+(e) Compactness prior $\lambda_3$ & Inert at the deployed $\lambda_3{=}0.1$ ($\Delta \approx 10^{-6}$, single-iteration convergence); acts only at $100\times$ weight ($+0.003$ at $\lambda_3{=}10$, mixed ground-truth-facing error). Scale-mismatch limitation: the prior constant $C_0{=}1.55$ is tile-fitted, while whole-image compactness is $\approx$500 --- a per-component reformulation is required \\
+(f) Physics-based (KO) augmentation & Hurts: best-val Dice cost $+0.010$ / $+0.013$ / $+0.010$ favouring OFF at budgets of 3 / 5 / 10 images \\
+(g) Curriculum + memory bank & Marginal and budget-dependent: final-epoch Dice $+0.013$ (0.957 vs.\ 0.943) but slower early convergence; test medians are comparable (0.964 vs.\ 0.969) \\
+(h) PDE-residual term & $+0.000$ (masks identical up to $\lambda_{\mathrm{PDE}}{=}10^{-2}$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Level-Set vs PINN-style arms, recorded aggregate evaluation (n = 192 test tiles, seed 42). Each arm is evaluated as Stage-3 U-Net output and after variational level-set refinement at three PDE-lambda levels (0, $10^{-4}$, $10^{-2}$). Best value per row is bold. The "PINN-style" arm is the level-set evolver with an opt-in PDE-residual coupling term, not a standalone physics-informed network.}
+\label{tab:levelset_pinn}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Arm & Stage-3 UNet Dice & LS @ 0 & LS @ $10^{-4}$ & LS @ $10^{-2}$ \\
+\midrule
+b3\_off (Level-Set arm) & \textbf{0.9586} & 0.9412 & 0.9412 & 0.9412 \\
+b3\_aug (aug arm) & 0.9389 & 0.9184 & 0.9184 & 0.9184 \\
+b3\_augpde (PINN-style arm) & 0.9411 & 0.9262 & 0.9262 & 0.9262 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The trained U-Net is the strongest link of both pipelines: at every arm and every $\lambda_{\mathrm{PDE}}$ level the Stage-3 output beats its level-set-refined variant by $+0.015$ to $+0.023$ Dice. The level-set stage acts as a cleanup operator: it deletes small false-positive clusters (for example, the FP speckle at tile 0's top edge and all 4 FP pixels on tile 77 are removed) but trades GT recall for precision on borderline tiny components (tile 0 loses $-0.04$ to $-0.09$ per-tile Dice across arms). At aggregate level this nets to the recorded $-0.015$ to $-0.023$.
+
+The PDE term is inactive at execution time: the three $\lambda_{\mathrm{PDE}}$ levels produce pixel-identical masks (XOR $= 0$ pixels on all tiles), so the PINN-style arm differs from the Level-Set arm only by its training recipe, not by the PDE term's effect. The measured ordering is b3\_off $>$ b3\_augpde $\geq$ b3\_aug --- the PDE-coupled loss slightly mitigates the augmentation penalty but stays below the clean-data arm. No PINN-like gain is claimed.
+
+The compactness prior dose-response shows the same scale-mismatch limitation at cascade level: $\lambda_3{=}0$ gives 0.8169 Dice, $\lambda_3{=}0.1$ (deployed) stays at 0.8169 with $\Delta \approx 10^{-6}$, $\lambda_3{=}1$ reaches 0.8172, and $\lambda_3{=}10$ reaches 0.8198 (+0.0029 Dice, compactness error 38.2 $\to$ 32.6). Only the $100\times$ weight makes the prior act at all, and none of the $\lambda_3 > 0.1$ levels converge within $T_{\max}{=}30$ iterations. The cause is that $C_0{=}1.5454$ is a tile-era per-particle target while whole-image compactness is $\approx 500$; a per-component prior reformulation is proposed as future work (P1).
+
+Prediction grids were produced for all seven training arms on five fixed test tiles (0, 3, 50, 77, 104) covering a standard tile, tiny particles, a two-carbide tile, a carbide-free tile, and a known failure tile. On carbide-free tile 77 (ground truth has 0 carbide pixels), every Stage-3 output emits 4--25 false-positive pixels there, and the level-set deletes them all. Under the project's smoothed-Dice convention (smooth $= 10^{-6}$), empty-vs-empty scores 1.0; this tile-77 ``Dice = 1.0000'' is reported as ``FPs removed'', never as ``perfect segmentation''. Raw mask areas are stored alongside the results so the numbers can be recomputed without smoothing.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/pgrid_featured_ls_vs_pde.png}
+\caption{Featured cross-arm comparison (Level-Set arm b3\_off at $\lambda_{\mathrm{PDE}}=0$ vs PINN-style arm b3\_augpde at $\lambda_{\mathrm{PDE}}=10^{-4}$, same tiles): both arms produce near-identical geometry on tiles 0 and 50 and fail exactly together on tile 104 (both 0.000). Good where the evidence supports it: both methods agree on well-illuminated carbides, miss the same radial-noise particles at the image border, and cannot detect anything in the tile-104 dark gradient strip.}
+\label{fig:b11}
+\end{figure}
+
+\subsection{Failure Gallery}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/failure_gallery.png}
+\caption{Recorded baseline overlays. (a) U-Net (deployment architecture) on tile 0: near-perfect border agreement. (b) Tile 104's dark gradient strip hides the carbides; the full-data U-Net predicts nothing (Dice = 0.000). The same failure reproduces in every T3.4 arm. (c) SAM2-fine-tuned on tile 77: precise on the prompted particle but under-recalled elsewhere (its documented P/R operating point, P 0.9355 / R 0.5701).}
+\label{fig:b12}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/example_00_tile1302.png}
+\includegraphics[width=0.95\textwidth]{figures/example_01_tile28.png}
+\caption{Physics-augmentation synthesis evidence from the T3.4 aug harness: real tile $\to$ synthesized SEM aesthetics + GT mask. Top: example\_00 (tile 1302); bottom: example\_01 (tile 28). Six synthesis examples exist (example\_00--05) under experiments/ablations/t3\_4\_physics\_aug/examples/. Each shows the Kanaya--Okayama electron-scattering model applied to a binary mask, generating realistic SEM blur (defocus), shot and detector noise, and geometric transforms.}
+\label{fig:b13}
+\end{figure}
+
+Figure~\ref{fig:gallery} examines the deployed branch's residual failures. The U-Net falls below Dice 0.5 on only 11 of 192 tiles (5.7\%), and the misses concentrate in three modes. \emph{Very small carbides} dominate: tiles 95, 123, and 2 (ground-truth areas 11, 11, and 47 pixels, i.e.\ 0.07--0.29\% of the tile) are missed almost outright by the U-Net (Dice 0.054, 0.000, 0.120), while DeepLabV3+ detects two of the three (0.182, 0.667, 0.737). The evidential uncertainty localises these misses sharply --- mean $U$ on the missed carbides 0.567, 0.659, and 0.453 versus 0.042, 0.121, and 0.033 over the remaining pixels --- which is precisely the signal that soft routing exploits. \emph{Multi-component fragmentation}: on tile 182 (four carbides, 258 pixels) the U-Net contour wanders into the matrix (0.444) where DeepLabV3+ reaches 0.911, with moderately elevated uncertainty on the missed components (0.257 vs.\ 0.049). \emph{False positives on empty tiles}: on 4 of the 15 empty-ground-truth tiles the U-Net hallucinates structure (tile 172: a bright edge fragment at the tile boundary); tile 77 is hallucinated by all three dense branches.
+
+Two honest caveats. First, localisation is not guaranteed per case: on tile 104 (two small carbides, 67 pixels, missed by every dense branch) $U$ is elevated tile-wide (mean 0.223) but does not concentrate on the missed carbides (0.224 on GT vs.\ 0.223 elsewhere) --- the measured strength of the evidential signal is the aggregate pixel-level ranking (pooled AUROC 0.933, Section~\ref{sec:results}), not a per-failure guarantee. Second, tile 118's single-pixel ground truth (Dice 0.000 for all methods) is an annotation-resolution limit rather than a segmentation error. Within this measured envelope, the deployed branch's residual risk concentrates in very small targets (six tiles with areas $\le 70$ pixels) and empty-tile false positives (four tiles), plus one multi-component case --- exactly the regime where a human verification loop triggered by high uncertainty would add the most value.
+
+\textbf{Discussion.} The measured picture is reported with all signs. At the 10-image scale, the dense refinement branch dominates in Dice and is the deployment path; the SAM2 branch's measured value is not its mask quality (0.56--0.71) but its uncertainty: the evidential head is the only component that provides a calibrated, per-pixel failure signal (AUROC 0.933), a capability none of the seven baselines offers. Soft uncertainty-guided routing is measurably better than every hard-threshold fallback at every operating point --- the differentiability claim is an experimental result, not an assertion --- yet the live blend still trails direct U-Net deployment, with an oracle ceiling of only $+0.04$; the cascade is therefore presented as a research vehicle, and this honest boundary is part of the contribution. The component-level negative results (physics-based augmentation harmful, PDE-residual term null, compactness prior inert at deployed weights with a diagnosed scale mismatch, curriculum scheduling budget-sensitive) define a realistic operating envelope for uncertainty-guided foundation-model segmentation under extreme data scarcity. Two reproduction caveats are stated openly: the SegSEM row is fallback-only, and three full-image cells are open (per-seed full-image for fine-tuned SAM2, Attention U-Net seed 42, and the invalid fallback-only SegSEM), none of which affect the tile-level conclusions.
+
+\section{Conclusion}
+
+We have presented UGVF-SEM, a framework for SEM carbide segmentation that couples evidential uncertainty estimation, uncertainty-guided soft routing, curriculum learning, physics-based augmentation, and variational geometric refinement under extreme data scarcity (10--13 annotated images). Controlled experiments on the public Rodare dataset yield three measured conclusions. First, a data-efficient U-Net remains the strongest predictor at this scale (tile-level Dice $0.906 \pm 0.013$ over three seeds; protocol-matched median 0.959 against the $\approx$0.98 reference), and it is therefore the deployment path. Second, the evidential SAM2 head provides the study's best pixel-level failure detection (AUROC 0.933) and the only calibrated per-pixel uncertainty signal that any compared method offers --- the framework's principal differentiator. Third, the uncertainty-guided cascade is a research vehicle rather than a product: soft routing beats every hard-threshold fallback, yet the live cascade trails direct U-Net deployment by 9--13 Dice points, with an oracle routing ceiling of only $+0.04$. Component-level ablations are reported with honest signs: physics-based augmentation and PDE-residual regularisation do not help at this scale, the level-set stage is Dice-neutral with an inert compactness prior at deployed weights, and curriculum scheduling is budget-sensitive (test medians comparable, 0.964 vs.\ 0.969). These results define a realistic operating envelope for uncertainty-guided foundation-model segmentation in extreme-data regimes. Future work includes per-component level-set priors, LoRA-based encoder adaptation to close the SAM2 domain gap, extension to other microstructural features (e.g., precipitates, grains), and integration into a full materials characterisation pipeline.
+
+\backmatter
+
+\section*{Declarations}
+
+\bmhead{Funding} No specific funding was received for conducting this study.
+
+\bmhead{Conflict of interest} The authors declare no conflict of interest.
+
+\bmhead{Data availability} The dataset analysed in this study is publicly available on Rodare (record \#4124) \cite{haupt2025}; the processed tile split used throughout is generated by the repository's download script.
+
+\bmhead{Code availability} The complete implementation, evaluation harness, and reproducibility package (pinned environment, exact commands per table and figure, and a machine-verified checkpoint manifest) accompany this work.
+
+\bmhead{Author contributions} Both authors contributed to the study and approved the final manuscript.
+
+\begin{thebibliography}{10}
+
+\bibitem{haupt2025}
+Haupt, W. et al. (2025). Data-efficient U-Net for segmentation of carbide microstructures in SEM images of steel alloys. \textit{arXiv preprint arXiv:2511.11485}.
+
+\bibitem{ravi2024sam2}
+Ravi, N. et al. (2024). SAM 2: Segment anything in images and videos. \textit{arXiv:2408.00714}.
+
+\bibitem{chen2025segSEM}
+Chen, D. et al. (2025). SegSEM: Enabling and enhancing SAM2 for SEM contour extraction. \textit{arXiv:2602.20471}.
+
+\bibitem{elafari2026pinns}
+El Afari, W., Ziani, M., Assaoui, F. (2026). Tumor propagation modeling using physics-informed neural networks and variational methods for MRI image segmentation. \textit{Journal of Mathematical Imaging and Vision} 68, Article 8. \url{https://doi.org/10.1007/s10851-026-01285-x}.
+
+\bibitem{braiek2024}
+Braiek, H. (2024). Deep learning-based framework for plastic debris detection. GitHub: \texttt{braiekhamdi/marine-pollution-plastic}.
+
+\bibitem{kirillov2023sam}
+Kirillov, A. et al. (2023). Segment anything. \textit{ICCV}.
+
+\bibitem{ronneberger2015unet}
+Ronneberger, O. et al. (2015). U-Net: Convolutional networks for biomedical image segmentation. \textit{MICCAI}.
+
+\bibitem{sensoy2018evidential}
+Sensoy, M., Kaplan, L., Kandemir, M. (2018). Evidential deep learning to quantify classification uncertainty. \textit{NeurIPS}.
+
+\bibitem{kaiser2025uncertainsam}
+Kaiser, T., Norrenbrock, T., Rosenhahn, B. (2025). UncertainSAM: Fast and efficient uncertainty quantification of the segment anything model. \textit{ICML}.
+
+\bibitem{li2005level}
+Li, C. et al. (2005). Level set evolution without re-initialization: a new variational formulation. \textit{CVPR}.
+
+\bibitem{chan2001active}
+Chan, T.F., Vese, L.A. (2001). Active contours without edges. \textit{IEEE TIP}.
+
+\bibitem{bengio2009curriculum}
+Bengio, Y. et al. (2009). Curriculum learning. \textit{ICML}.
+
+\bibitem{peng2024priorfree}
+Peng, L. et al. (2024). Prior-free balanced replay: Uncertainty-guided reservoir sampling for long-tailed continual learning. \textit{arXiv:2408.14976}.
+
+\end{thebibliography}
+
+\end{document}

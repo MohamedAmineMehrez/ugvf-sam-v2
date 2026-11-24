@@ -1,0 +1,52 @@
+{
+  "per_image": {
+    "WD6mm_31.tif": {
+      "dice": 0.173651,
+      "iou": 0.095081,
+      "precision": 0.097341,
+      "recall": 0.803725,
+      "pixel_acc": 0.64385,
+      "ece": 0.849841,
+      "auroc": 0.0218,
+      "hausdorff": 72.945185,
+      "asd": 16.028453,
+      "compactness_pred": 516.660887
+    },
+    "WD6mm_32.tif": {
+      "dice": 0.200667,
+      "iou": 0.111523,
+      "precision": 0.113845,
+      "recall": 0.845375,
+      "pixel_acc": 0.686425,
+      "ece": 0.85391,
+      "auroc": 0.018077,
+      "hausdorff": 73.006849,
+      "asd": 16.341407,
+      "compactness_pred": 558.684061
+    },
+    "WD6mm_33.tif": {
+      "dice": 0.165551,
+      "iou": 0.090246,
+      "precision": 0.091043,
+      "recall": 0.911587,
+      "pixel_acc": 0.654002,
+      "ece": 0.826361,
+      "auroc": 0.026252,
+      "hausdorff": 52.0,
+      "asd": 10.927384,
+      "compactness_pred": 297.997868
+    }
+  },
+  "summary": {
+    "mean_dice": 0.179956,
+    "std_dice": 0.015013,
+    "mean_iou": 0.09895,
+    "std_iou": 0.009107,
+    "mean_precision": 0.100743,
+    "std_precision": 0.009615,
+    "mean_recall": 0.853562,
+    "std_recall": 0.044413,
+    "mean_ece": 0.843371,
+    "std_ece": 0.012142
+  }
+}

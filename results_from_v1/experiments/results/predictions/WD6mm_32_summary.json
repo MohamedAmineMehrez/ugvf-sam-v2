@@ -1,0 +1,30 @@
+{
+  "image": "data\\cloud\\preprocessed\\hold-out\\WD6mm_32.tif",
+  "image_size": [
+    1403,
+    2048
+  ],
+  "carbide_frac": 0.345736,
+  "u_mean": 0.905206,
+  "router_beta": 1.0,
+  "run_levelset": true,
+  "saved_files": {
+    "mask": "experiments\\results\\predictions\\WD6mm_32_mask.png",
+    "uncertainty": "experiments\\results\\predictions\\WD6mm_32_uncertainty.png",
+    "routing": "experiments\\results\\predictions\\WD6mm_32_routing.png",
+    "overlay": "experiments\\results\\predictions\\WD6mm_32_overlay.png",
+    "metrics": "experiments\\results\\predictions\\WD6mm_32_metrics.json"
+  },
+  "metrics": {
+    "dice": 0.200667,
+    "iou": 0.111523,
+    "precision": 0.113845,
+    "recall": 0.845375,
+    "pixel_acc": 0.686425,
+    "ece": 0.85391,
+    "auroc": 0.018077,
+    "hausdorff": 73.006849,
+    "asd": 16.341407,
+    "compactness_pred": 558.684061
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "tiles": [
+    {
+      "tile": 104,
+      "gt_area": 67,
+      "gt_components": 2,
+      "dice": {
+        "U-Net (seed 42)": 0.0,
+        "DeepLabV3+ (seed 42)": 0.0
+      },
+      "u": {
+        "mean": 0.2228,
+        "max": 1.0,
+        "mean_on_gt": 0.2237,
+        "mean_off_gt": 0.2228
+      }
+    },
+    {
+      "tile": 95,
+      "gt_area": 11,
+      "gt_components": 1,
+      "dice": {
+        "U-Net (seed 42)": 0.0538,
+        "DeepLabV3+ (seed 42)": 0.1818
+      },
+      "u": {
+        "mean": 0.0427,
+        "max": 1.0,
+        "mean_on_gt": 0.5673,
+        "mean_off_gt": 0.0423
+      }
+    },
+    {
+      "tile": 123,
+      "gt_area": 11,
+      "gt_components": 1,
+      "dice": {
+        "U-Net (seed 42)": 0.0,
+        "DeepLabV3+ (seed 42)": 0.6667
+      },
+      "u": {
+        "mean": 0.1219,
+        "max": 1.0,
+        "mean_on_gt": 0.659,
+        "mean_off_gt": 0.1215
+      }
+    },
+    {
+      "tile": 2,
+      "gt_area": 47,
+      "gt_components": 1,
+      "dice": {
+        "U-Net (seed 42)": 0.12,
+        "DeepLabV3+ (seed 42)": 0.7368
+      },
+      "u": {
+        "mean": 0.034,
+        "max": 1.0,
+        "mean_on_gt": 0.4533,
+        "mean_off_gt": 0.0328
+      }
+    },
+    {
+      "tile": 182,
+      "gt_area": 258,
+      "gt_components": 4,
+      "dice": {
+        "U-Net (seed 42)": 0.4441,
+        "DeepLabV3+ (seed 42)": 0.9112
+      },
+      "u": {
+        "mean": 0.0521,
+        "max": 1.0,
+        "mean_on_gt": 0.257,
+        "mean_off_gt": 0.0488
+      }
+    },
+    {
+      "tile": 172,
+      "gt_area": 0,
+      "gt_components": 0,
+      "dice": {
+        "U-Net (seed 42)": 0.0,
+        "DeepLabV3+ (seed 42)": 1.0
+      },
+      "u": {
+        "mean": 0.2395,
+        "max": 1.0,
+        "mean_on_gt": null,
+        "mean_off_gt": 0.2395
+      }
+    }
+  ],
+  "protocol": "loader seed 42; versioned seed-42 ckpts (unet 66d8a53d, deeplabv3plus 5fba7a7b); U: SAM2 evidential v2, ch0, rgb_mode=minmax"
+}
